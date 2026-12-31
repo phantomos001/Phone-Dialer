@@ -18,18 +18,23 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
-        with:
-          gradle-version: '8.7'
+      - name: Download Gradle 8.7 (Mirror)
+        run: |
+          wget -q https://mirrors.cloud.tencent.com/gradle/gradle-8.7-bin.zip
+          unzip -q gradle-8.7-bin.zip
+          echo "$PWD/gradle-8.7/bin" >> $GITHUB_PATH
 
-      - name: Check Project Files
+      - name: Check Files
         run: |
           ls -la
           ls -la app
+          cat settings.gradle
+
+      - name: List Projects
+        run: gradle projects
 
       - name: Build APK
-        run: gradle assembleDebug --stacktrace
+        run: gradle :app:assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
