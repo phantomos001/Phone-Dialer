@@ -24,17 +24,21 @@ jobs:
           unzip -q gradle-8.7-bin.zip
           echo "$PWD/gradle-8.7/bin" >> $GITHUB_PATH
 
-      - name: Check Files
+      - name: Check Files & Root Build
         run: |
+          echo "=== Root files ==="
           ls -la
+          echo "=== App folder ==="
           ls -la app
+          echo "=== settings.gradle ==="
           cat settings.gradle
-
-      - name: List Projects
-        run: gradle projects
+          echo "=== root build.gradle ==="
+          cat build.gradle
+          echo "=== app/build.gradle ==="
+          cat app/build.gradle
 
       - name: Build APK
-        run: gradle :app:assembleDebug --stacktrace
+        run: gradle :app:assembleDebug --info --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
