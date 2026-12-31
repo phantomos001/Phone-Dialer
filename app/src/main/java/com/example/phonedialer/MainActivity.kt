@@ -483,9 +483,12 @@ class MainActivity : AppCompatActivity() {
         val screenW = resources.displayMetrics.widthPixels
         val screenH = resources.displayMetrics.heightPixels
 
+        val statusBarId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        val statusBarHeight = if (statusBarId > 0) resources.getDimensionPixelSize(statusBarId) else 0
+
         val location = IntArray(2)
         anchor?.getLocationOnScreen(location)
-        val anchorY = if (anchor != null) location[1] else screenH / 3
+        val anchorY = if (anchor != null) location[1] - statusBarHeight else screenH / 3
 
         val optionCount = if (ids.isNotEmpty()) 5 else 4
         val menuHeight = dp(optionCount * 46 + 16)
@@ -494,11 +497,14 @@ class MainActivity : AppCompatActivity() {
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            isClickable = true
+            setOnClickListener { dialog.dismiss() }
         }
 
         val preview = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#E61C1C1C"))
                 cornerRadius = dp(18).toFloat()
@@ -538,6 +544,7 @@ class MainActivity : AppCompatActivity() {
 
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            isClickable = true
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#C7141414"))
                 cornerRadius = dp(26).toFloat()
@@ -630,6 +637,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         dialog.setContentView(container)
+        dialog.setCanceledOnTouchOutside(true)
         dialog.window?.apply {
             setBackgroundDrawableResource(android.R.color.transparent)
             setLayout((screenW * 0.88).toInt(), -2)
