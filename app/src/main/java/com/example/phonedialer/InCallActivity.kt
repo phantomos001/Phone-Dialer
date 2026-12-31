@@ -197,8 +197,7 @@ class InCallActivity : AppCompatActivity() {
         val row2 = controlRow()
         val addBtn = controlButton("Add call") {
             val call = MyInCallService.currentCall
-            if (call != null && call.details.state == Call.STATE_ACTIVE &&
-                call.details.hasProperty(Call.Details.PROPERTY_CONFERENCE) == false) {
+            if (call != null && call.details.state == Call.STATE_ACTIVE) {
                 try { call.hold() } catch (e: Exception) {}
             }
             startActivity(
@@ -220,10 +219,13 @@ class InCallActivity : AppCompatActivity() {
             val call = MyInCallService.currentCall ?: return@controlButton
             val caps = call.details.callCapabilities
             val supported =
-                caps and Call.Details.CAPABILITY_SUPPORTS_VT_LOCAL != 0 &&
-                caps and Call.Details.CAPABILITY_SUPPORTS_VT_REMOTE != 0
-            if (supported) {
-                call.requestVideoState(VideoProfile.STATE_BIDIRECTIONAL)
+                caps and Call.Details.CAPABILITY_SUPPORTS_VT_LOCAL_BIDIRECTIONAL != 0 &&
+                caps and Call.Details.CAPABILITY_SUPPORTS_VT_REMOTE_BIDIRECTIONAL != 0
+            val videoCall = call.videoCall
+            if (supported && videoCall != null) {
+                videoCall.sendSessionModifyRequest(
+                    VideoProfile(VideoProfile.STATE_BIDIRECTIONAL)
+                )
                 Toast.makeText(this, "Video call requested", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(
@@ -342,9 +344,7 @@ class InCallActivity : AppCompatActivity() {
 
     private fun setControlActive(btn: TextView, active: Boolean) {
         btn.background = GradientDrawable().apply {
-            setColor(
-                Color.parseColor(if (active) "#2563EB" else "#232823")
-            )
+            setColor(Color.parseColor(if (active) "#2563EB" else "#232823"))
             cornerRadius = dp(18).toFloat()
         }
     }
