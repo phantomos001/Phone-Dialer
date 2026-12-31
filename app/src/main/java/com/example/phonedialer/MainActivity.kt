@@ -49,6 +49,7 @@ class MainActivity : AppCompatActivity() {
     private var lastScrollY = 0
     private var touchDownX = 0f
     private var touchDownY = 0f
+    private var swiping = false
     private val selectedIds = mutableSetOf<Long>()
     private val allContacts = mutableListOf<Pair<String, String>>()
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -58,13 +59,28 @@ class MainActivity : AppCompatActivity() {
             MotionEvent.ACTION_DOWN -> {
                 touchDownX = ev.x
                 touchDownY = ev.y
+                swiping = false
             }
-            MotionEvent.ACTION_UP -> {
+            MotionEvent.ACTION_MOVE -> {
                 val dx = ev.x - touchDownX
                 val dy = ev.y - touchDownY
-                if (Math.abs(dx) > dp(90) && Math.abs(dx) > Math.abs(dy) * 1.6f) {
-                    if (dx < 0 && !showingContacts) selectTab(true)
-                    else if (dx > 0 && showingContacts) selectTab(false)
+                if (!swiping && Math.abs(dx) > dp(24) && Math.abs(dx) > Math.abs(dy) * 1.6f) {
+                    swiping = true
+                }
+                if (swiping) {
+                    val allowed = if (!showingContacts && dx < 0) dx
+                        else if (showingContacts && dx > 0) dx else dx * 0.25f
+                    listBox.translationX = allowed
+                    listBox.alpha = 1f - Math.abs(allowed) / (listBox.width * 1.6f)
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val dx = ev.x - touchDownX
+                if (swiping) {
+                    swiping = false
+                    if (dx < -dp(80) && !showingContacts) selectTab(true)
+                    else if (dx > dp(80) && showingContacts) selectTab(false)
+                    else listBox.animate().translationX(0f).alpha(1f).setDuration(200).start()
                 }
             }
         }
@@ -167,15 +183,17 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
             setOnClickListener {
                 try {
-                    for (id in selectedIds) {
-                        contentResolver.delete(
-                            Uri.withAppendedPath(CallLog.Calls.CONTENT_URI, id.toString()),
-                            null, null
+                    if (selectedIds.isNotEmpty()) {
+                        val ids = selectedIds.joinToString(",")
+                        val deleted = contentResolver.delete(
+                            CallLog.Calls.CONTENT_URI,
+                            "_id IN ($ids)",
+                            null
                         )
+                        Toast.makeText(this@MainActivity, "$deleted delete ho gaye", Toast.LENGTH_SHORT).show()
                     }
-                    Toast.makeText(this@MainActivity, "Delete ho gaya", Toast.LENGTH_SHORT).show()
-                } catch (e: SecurityException) {
-                    Toast.makeText(this@MainActivity, "Pehle upar ⋮ se is app ko default phone app banao", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, "Delete fail: ${e.message}", Toast.LENGTH_LONG).show()
                 }
                 selectedIds.clear()
                 editMode = false
@@ -335,22 +353,28 @@ class MainActivity : AppCompatActivity() {
         searchBox.visibility = if (contacts) View.VISIBLE else View.GONE
         listBox.setPadding(0, 0, 0, if (contacts) dp(110) else dp(460))
 
-        if (contacts) {
-            hideSheet()
-            if (allContacts.isEmpty()) {
-                Thread {
-                    loadContacts()
-                    runOnUiThread { if (showingContacts) showContacts(searchBox.text.toString()) }
-                }.start()
-            } else showContacts(searchBox.text.toString())
-        } else {
-            loadRecents()
-            showSheet()
-        }
+        if (contacts) hideSheet() else showSheet()
 
+        val w = listBox.width.toFloat()
+        val exitX = if (contacts) -w else w
         listBox.animate().cancel()
-        listBox.alpha = 1f
-        listBox.translationX = 0f
+        listBox.animate().translationX(exitX).alpha(0.3f)
+            .setDuration(180).setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                if (contacts) {
+                    if (allContacts.isEmpty()) {
+                        Thread {
+                            loadContacts()
+                            runOnUiThread { if (showingContacts) showContacts(searchBox.text.toString()) }
+                        }.start()
+                    } else showContacts(searchBox.text.toString())
+                } else loadRecents()
+
+                listBox.translationX = -exitX
+                listBox.alpha = 0.3f
+                listBox.animate().translationX(0f).alpha(1f)
+                    .setDuration(220).setInterpolator(DecelerateInterpolator()).start()
+            }.start()
     }
 
     private fun tabView(name: String, selected: Boolean): LinearLayout {
