@@ -20,6 +20,7 @@ import android.telecom.TelecomManager
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.widget.*
@@ -46,9 +47,29 @@ class MainActivity : AppCompatActivity() {
     private var sheetHidden = false
     private var sheetAnimating = false
     private var lastScrollY = 0
+    private var touchDownX = 0f
+    private var touchDownY = 0f
     private val selectedIds = mutableSetOf<Long>()
     private val allContacts = mutableListOf<Pair<String, String>>()
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.action) {
+            MotionEvent.ACTION_DOWN -> {
+                touchDownX = ev.x
+                touchDownY = ev.y
+            }
+            MotionEvent.ACTION_UP -> {
+                val dx = ev.x - touchDownX
+                val dy = ev.y - touchDownY
+                if (Math.abs(dx) > dp(90) && Math.abs(dx) > Math.abs(dy) * 1.6f) {
+                    if (dx < 0 && !showingContacts) selectTab(true)
+                    else if (dx > 0 && showingContacts) selectTab(false)
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,7 +94,7 @@ class MainActivity : AppCompatActivity() {
                 editMode = !editMode
                 selectedIds.clear()
                 text = if (editMode) "Cancel" else "Edit"
-                if (editMode) hideSheet() else showSheet()
+                if (editMode) { fab.visibility = View.GONE; hideSheet() } else showSheet()
                 loadRecents()
             }
         }
@@ -145,11 +166,16 @@ class MainActivity : AppCompatActivity() {
             }
             visibility = View.GONE
             setOnClickListener {
-                for (id in selectedIds) {
-                    contentResolver.delete(
-                        Uri.withAppendedPath(CallLog.Calls.CONTENT_URI, id.toString()),
-                        null, null
-                    )
+                try {
+                    for (id in selectedIds) {
+                        contentResolver.delete(
+                            Uri.withAppendedPath(CallLog.Calls.CONTENT_URI, id.toString()),
+                            null, null
+                        )
+                    }
+                    Toast.makeText(this@MainActivity, "Delete ho gaya", Toast.LENGTH_SHORT).show()
+                } catch (e: SecurityException) {
+                    Toast.makeText(this@MainActivity, "Pehle upar ⋮ se is app ko default phone app banao", Toast.LENGTH_LONG).show()
                 }
                 selectedIds.clear()
                 editMode = false
@@ -323,10 +349,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         listBox.animate().cancel()
-        listBox.alpha = 0f
-        listBox.translationX = if (contacts) dp(40).toFloat() else -dp(40).toFloat()
-        listBox.animate().alpha(1f).translationX(0f)
-            .setDuration(260).setInterpolator(DecelerateInterpolator()).start()
+        listBox.alpha = 1f
+        listBox.translationX = 0f
     }
 
     private fun tabView(name: String, selected: Boolean): LinearLayout {
@@ -445,22 +469,34 @@ class MainActivity : AppCompatActivity() {
             arrayOf(CallLog.Calls.CACHED_NAME, CallLog.Calls.NUMBER, CallLog.Calls.DATE, CallLog.Calls._ID),
             null, null, CallLog.Calls.DATE + " DESC"
         ) ?: return
-        var count = 0
-        while (cursor.moveToNext() && count < 30) {
+
+        data class Entry(val name: String?, val number: String, val date: Long, val ids: MutableList<Long>)
+        val entries = mutableListOf<Entry>()
+        var total = 0
+        while (cursor.moveToNext() && total < 60) {
             val name = cursor.getString(0)
             val number = cursor.getString(1) ?: ""
             val date = cursor.getLong(2)
             val id = cursor.getLong(3)
+            val last = entries.lastOrNull()
+            if (last != null && last.number == number) last.ids.add(id)
+            else entries.add(Entry(name, number, date, mutableListOf(id)))
+            total++
+        }
+        cursor.close()
+
+        for (entry in entries.take(30)) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(20), dp(10), dp(20), dp(10))
-                setOnClickListener { if (!editMode) numberInput.text = number }
+                setOnClickListener { if (!editMode) numberInput.text = entry.number }
             }
             if (editMode) {
                 row.addView(CheckBox(this).apply {
                     setOnCheckedChangeListener { _, checked ->
-                        if (checked) selectedIds.add(id) else selectedIds.remove(id)
+                        if (checked) selectedIds.addAll(entry.ids)
+                        else selectedIds.removeAll(entry.ids.toSet())
                         deleteBar.text = "Delete (${selectedIds.size})"
                     }
                 })
@@ -469,23 +505,22 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             }
+            val title = if (entry.name.isNullOrBlank()) entry.number else entry.name
             texts.addView(TextView(this).apply {
-                text = if (name.isNullOrBlank()) number else name
+                text = if (entry.ids.size > 1) "$title (${entry.ids.size})" else title
                 textSize = 18f; setTextColor(Color.WHITE)
                 setTypeface(null, Typeface.BOLD)
             })
-            if (!name.isNullOrBlank()) texts.addView(TextView(this).apply {
-                text = number; textSize = 14f; setTextColor(Color.parseColor("#9AA09A"))
+            if (!entry.name.isNullOrBlank()) texts.addView(TextView(this).apply {
+                text = entry.number; textSize = 14f; setTextColor(Color.parseColor("#9AA09A"))
             })
             row.addView(texts)
             row.addView(TextView(this).apply {
-                text = fmt.format(Date(date)); textSize = 14f
+                text = fmt.format(Date(entry.date)); textSize = 14f
                 setTextColor(Color.parseColor("#9AA09A"))
             })
             listBox.addView(row)
-            count++
         }
-        cursor.close()
     }
 
     override fun onResume() {
