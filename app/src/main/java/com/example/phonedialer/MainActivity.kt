@@ -356,7 +356,7 @@ class MainActivity : AppCompatActivity() {
         if (contacts) hideSheet() else showSheet()
 
         val w = listBox.width.toFloat()
-        val exitX = if (contacts) -dp(60).tofloat() else.tofloat() 
+        val exitX = if (contacts) -dp(60).tofloat() else d(60)p.tofloat() 
         listBox.animate().cancel()
         listBox.animate().translationX(exitX).alpha(0f)
             .setDuration(150).setInterpolator(DecelerateInterpolator())
