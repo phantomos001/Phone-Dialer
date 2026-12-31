@@ -229,8 +229,7 @@ class MainActivity : AppCompatActivity() {
             })
         }
         root.addView(searchBox)
-
-        val pages = FrameLayout(this).apply {
+                val pages = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
             setBackgroundColor(Color.BLACK)
         }
@@ -311,7 +310,8 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(deleteBar)
         frame.addView(root)
-                sheet = LinearLayout(this).apply {
+
+        sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#2E332E"))
@@ -375,8 +375,7 @@ class MainActivity : AppCompatActivity() {
             }
             sheet.addView(r)
         }
-
-        val bottom = LinearLayout(this).apply {
+                val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(8), 0, 0)
@@ -552,8 +551,7 @@ class MainActivity : AppCompatActivity() {
             })
         }
         preview.addView(previewTexts)
-
-        val actions = mutableListOf<() -> Unit>()
+                val actions = mutableListOf<() -> Unit>()
         var selectedIndex = -1
 
         val highlight = View(this).apply {
@@ -824,7 +822,21 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             setPadding(0, dp(8), 0, 0)
             foreground = ripple()
-    private fun loadContacts() {
+        }
+        box.addView(TextView(this).apply {
+            text = name; textSize = 17f; gravity = Gravity.CENTER
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(if (selected) Color.parseColor("#3B82F6") else Color.WHITE)
+        })
+        box.addView(View(this).apply {
+            setBackgroundColor(if (selected) Color.parseColor("#3B82F6") else Color.TRANSPARENT)
+            layoutParams = LinearLayout.LayoutParams(dp(56), dp(2)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(6)
+            }
+        })
+        return box
+    }
+        private fun loadContacts() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS)
             != PackageManager.PERMISSION_GRANTED) return
         try {
@@ -1222,4 +1234,4 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(number)}")))
         } else askPermissions()
     }
-        }
+}
