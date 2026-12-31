@@ -8,6 +8,7 @@ class MyInCallService : InCallService() {
 
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
+        instance = this
         currentCall = call
         val intent = Intent(this, InCallActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -24,5 +25,6 @@ class MyInCallService : InCallService() {
 
     companion object {
         var currentCall: Call? = null
+        var instance: MyInCallService? = null
     }
 }
