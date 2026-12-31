@@ -21,7 +21,11 @@ import android.provider.CallLog
 import android.provider.ContactsContract
 import android.telecom.TelecomManager
 import android.text.Editable
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextWatcher
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -33,10 +37,6 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.*
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
-import android.text.style.StyleSpan
 
 class MainActivity : AppCompatActivity() {
     private lateinit var numberInput: TextView
@@ -285,10 +285,10 @@ class MainActivity : AppCompatActivity() {
                             "_id IN ($ids)",
                             null
                         )
-                        Toast.makeText(this@MainActivity, "$deleted delete ho gaye", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@MainActivity, "$deleted deleted", Toast.LENGTH_SHORT).show()
                     }
                 } catch (e: Exception) {
-                    Toast.makeText(this@MainActivity, "Delete fail: ${e.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "Delete failed: ${e.message}", Toast.LENGTH_LONG).show()
                 }
                 selectedIds.clear()
                 editMode = false
@@ -374,7 +374,7 @@ class MainActivity : AppCompatActivity() {
             setLineSpacing(0f, 0.85f)
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             foreground = ripple()
-            setOnClickListener { selectTab(true) }
+            setOnClickListener { hideSheet() }
         })
         bottom.addView(TextView(this).apply {
             text = "📞"; textSize = 26f; gravity = Gravity.CENTER
@@ -461,10 +461,10 @@ class MainActivity : AppCompatActivity() {
                 else {
                     try {
                         contentResolver.delete(CallLog.Calls.CONTENT_URI, null, null)
-                        Toast.makeText(this, "History saaf ho gayi", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Call history cleared", Toast.LENGTH_SHORT).show()
                         loadRecents()
                     } catch (e: Exception) {
-                        Toast.makeText(this, "Pehle default phone app banao", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "Set this app as the default phone app first", Toast.LENGTH_LONG).show()
                     }
                 }
             }
@@ -476,99 +476,71 @@ class MainActivity : AppCompatActivity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#232823"))
-                cornerRadii = floatArrayOf(dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), 0f, 0f, 0f, 0f)
+                setColor(Color.parseColor("#1C1F1C"))
+                cornerRadii = floatArrayOf(
+                    dp(20).toFloat(), dp(20).toFloat(),
+                    dp(20).toFloat(), dp(20).toFloat(),
+                    0f, 0f, 0f, 0f
+                )
             }
-            setPadding(dp(24), dp(22), dp(24), dp(28))
+            setPadding(dp(20), dp(18), dp(20), dp(14))
         }
         box.addView(TextView(this).apply {
             text = if (name.isNullOrBlank()) number else name
-            textSize = 22f; setTextColor(Color.WHITE)
+            textSize = 18f; setTextColor(Color.WHITE)
             setTypeface(null, Typeface.BOLD)
         })
-        if (!name.isNullOrBlank()) box.addView(TextView(this).apply {
-            text = number; textSize = 15f
-            setTextColor(Color.parseColor("#9AA09A"))
-            setPadding(0, dp(3), 0, 0)
-        })
-
-        fun action(icon: String, label: String, color: String, onClick: () -> Unit): LinearLayout {
-            val col = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                foreground = ripple()
-                setOnClickListener { dialog.dismiss(); onClick() }
+        if (!name.isNullOrBlank()) {
+            box.addView(TextView(this).apply {
+                text = number; textSize = 14f
+                setTextColor(Color.parseColor("#9AA09A"))
+                setPadding(0, dp(2), 0, 0)
+            })
+        }
+        box.addView(View(this).apply {
+            setBackgroundColor(Color.parseColor("#2E332E"))
+            layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply {
+                topMargin = dp(16); bottomMargin = dp(6)
             }
-            col.addView(TextView(this).apply {
-                text = icon; textSize = 24f; gravity = Gravity.CENTER
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor(color)); shape = GradientDrawable.OVAL
+        })
+
+        fun option(label: String, color: String = "#FFFFFF", onClick: () -> Unit) {
+            box.addView(TextView(this).apply {
+                text = label; textSize = 16f
+                setTextColor(Color.parseColor(color))
+                setPadding(dp(4), dp(13), dp(4), dp(13))
+                foreground = ripple()
+                setOnClickListener {
+                    dialog.dismiss()
+                    onClick()
                 }
-                layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
             })
-            col.addView(TextView(this).apply {
-                text = label; textSize = 13f; setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                setPadding(0, dp(7), 0, 0)
-            })
-            return col
         }
 
-        val actions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(22), 0, 0)
-        }
-        actions.addView(action("📞", "Call", "#22C55E") { makeCall(number) })
-        actions.addView(action("💬", "Message", "#2563EB") {
+        option("Call") { makeCall(number) }
+        option("Send message") {
             startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$number")))
-        })
-        actions.addView(action("📋", "Copy", "#2E332E") {
+        }
+        option("Copy number") {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("number", number))
-            Toast.makeText(this, "Number copy ho gaya", Toast.LENGTH_SHORT).show()
-        })
-        box.addView(actions)
-
-        val actions2 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(18), 0, 0)
+            Toast.makeText(this, "Number copied", Toast.LENGTH_SHORT).show()
         }
-        actions2.addView(action("🟢", "WhatsApp", "#128C4B") {
-            try {
-                val digits = number.filter { it.isDigit() }
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits")))
-            } catch (e: Exception) {
-                Toast.makeText(this, "WhatsApp nahi mila", Toast.LENGTH_SHORT).show()
-            }
-        })
-        actions2.addView(action("➕", "Add contact", "#2E332E") {
-            val intent = Intent(Intent.ACTION_INSERT).apply {
-                type = ContactsContract.Contacts.CONTENT_TYPE
-                putExtra(ContactsContract.Intents.Insert.PHONE, number)
-                if (!name.isNullOrBlank())
-                    putExtra(ContactsContract.Intents.Insert.NAME, name)
-            }
-            startActivity(intent)
-        })
         if (ids.isNotEmpty()) {
-            actions2.addView(action("🗑", "Delete", "#7F1D1D") {
+            option("Delete from history", "#EF4444") {
                 try {
                     contentResolver.delete(
                         CallLog.Calls.CONTENT_URI,
                         "_id IN (${ids.joinToString(",")})",
                         null
                     )
-                    Toast.makeText(this, "History se hat gaya", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Deleted from history", Toast.LENGTH_SHORT).show()
                     loadRecents()
                 } catch (e: Exception) {
-                    Toast.makeText(this, "Pehle default phone app banao", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Set this app as the default phone app first", Toast.LENGTH_LONG).show()
                 }
-            })
+            }
         }
-        box.addView(actions2)
 
         dialog.setContentView(box)
         dialog.window?.apply {
@@ -695,7 +667,59 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun contactRow(name: String, number: String): LinearLayout {
+    private val t9Map = mapOf(
+        'a' to '2', 'b' to '2', 'c' to '2', 'd' to '3', 'e' to '3', 'f' to '3',
+        'g' to '4', 'h' to '4', 'i' to '4', 'j' to '5', 'k' to '5', 'l' to '5',
+        'm' to '6', 'n' to '6', 'o' to '6', 'p' to '7', 'q' to '7', 'r' to '7',
+        's' to '7', 't' to '8', 'u' to '8', 'v' to '8', 'w' to '9', 'x' to '9',
+        'y' to '9', 'z' to '9'
+    )
+
+    private fun t9(name: String): String {
+        return name.lowercase().map { t9Map[it] ?: it }.joinToString("")
+    }
+
+    private fun highlightedName(name: String, typed: String): CharSequence {
+        val digits = typed.filter { it.isDigit() }
+        if (digits.isEmpty()) return name
+        val start = t9(name).indexOf(digits)
+        if (start < 0) return name
+        val end = (start + digits.length).coerceAtMost(name.length)
+        return SpannableString(name).apply {
+            setSpan(
+                ForegroundColorSpan(Color.parseColor("#3B82F6")),
+                start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            setSpan(
+                StyleSpan(Typeface.BOLD),
+                start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+    }
+
+    private fun highlightedNumber(number: String, typed: String): CharSequence {
+        val digits = typed.filter { it.isDigit() }
+        if (digits.isEmpty()) return number
+        val digitPositions = number.indices.filter { number[it].isDigit() }
+        val numberDigits = number.filter { it.isDigit() }
+        val startDigit = numberDigits.indexOf(digits)
+        if (startDigit < 0) return number
+        val start = digitPositions[startDigit]
+        val endDigit = (startDigit + digits.length - 1).coerceAtMost(digitPositions.lastIndex)
+        val end = digitPositions[endDigit] + 1
+        return SpannableString(number).apply {
+            setSpan(
+                ForegroundColorSpan(Color.parseColor("#3B82F6")),
+                start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            setSpan(
+                StyleSpan(Typeface.BOLD),
+                start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+    }
+
+    private fun contactRow(name: String, number: String, typed: String = ""): LinearLayout {
         val colors = listOf("#2563EB", "#F59E0B", "#0EA5E9", "#14B8A6", "#F97316", "#8B5CF6")
         val letter = name.firstOrNull()?.uppercase() ?: "#"
         val row = LinearLayout(this).apply {
@@ -726,10 +750,10 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
         texts.addView(TextView(this).apply {
-            text = name; textSize = 18f; setTextColor(Color.WHITE)
+            text = highlightedName(name, typed); textSize = 18f; setTextColor(Color.WHITE)
         })
         texts.addView(TextView(this).apply {
-            text = number; textSize = 14f
+            text = highlightedNumber(number, typed); textSize = 14f
             setTextColor(Color.parseColor("#9AA09A"))
         })
         row.addView(texts)
@@ -748,7 +772,7 @@ class MainActivity : AppCompatActivity() {
         lastLetterRendered = ""
         if (snapshot.isEmpty()) {
             contactsBox.addView(TextView(this).apply {
-                text = "Contacts load ho rahe hain..."
+                text = "Loading contacts..."
                 textSize = 16f
                 setTextColor(Color.parseColor("#9AA09A"))
                 setPadding(dp(20), dp(20), 0, 0)
@@ -776,17 +800,6 @@ class MainActivity : AppCompatActivity() {
             contactsRendered++
             added++
         }
-    }
-
-    private fun t9(name: String): String {
-        val map = mapOf(
-            'a' to '2', 'b' to '2', 'c' to '2', 'd' to '3', 'e' to '3', 'f' to '3',
-            'g' to '4', 'h' to '4', 'i' to '4', 'j' to '5', 'k' to '5', 'l' to '5',
-            'm' to '6', 'n' to '6', 'o' to '6', 'p' to '7', 'q' to '7', 'r' to '7',
-            's' to '7', 't' to '8', 'u' to '8', 'v' to '8', 'w' to '9', 'x' to '9',
-            'y' to '9', 'z' to '9'
-        )
-        return name.lowercase().map { map[it] ?: it }.joinToString("")
     }
 
     private fun loadRecents() {
@@ -857,14 +870,17 @@ class MainActivity : AppCompatActivity() {
                 Triple(rank, name, number)
             }.sortedWith(compareBy({ it.first }, { it.second.lowercase() }))
 
+            var shownMatches = 0
             for ((_, name, number) in matches) {
+                if (shownMatches >= 60) break
                 val key = number.filter { it.isDigit() }.takeLast(10)
                 if (!seen.add(key)) continue
-                recentsBox.addView(contactRow(name, number))
+                recentsBox.addView(contactRow(name, number, typed))
+                shownMatches++
             }
             if (matches.isEmpty()) {
                 recentsBox.addView(TextView(this).apply {
-                    text = "Koi contact nahi mila"
+                    text = "No matching contacts"
                     textSize = 16f
                     setTextColor(Color.parseColor("#9AA09A"))
                     setPadding(dp(20), dp(20), 0, 0)
@@ -972,7 +988,7 @@ class MainActivity : AppCompatActivity() {
                     roleManager.createRequestRoleIntent(RoleManager.ROLE_DIALER), 200
                 )
             } else {
-                Toast.makeText(this, "Already Default Dialer", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Already the default phone app", Toast.LENGTH_SHORT).show()
             }
         } else {
             val telecom = getSystemService(Context.TELECOM_SERVICE) as TelecomManager
@@ -1002,7 +1018,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun makeCall(number: String) {
         if (number.isBlank()) {
-            Toast.makeText(this, "Pehle number daalein", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Enter a number first", Toast.LENGTH_SHORT).show()
             return
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE)
