@@ -33,6 +33,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -92,6 +93,15 @@ class MainActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 v.vibrate(VibrationEffect.createOneShot(18, VibrationEffect.DEFAULT_AMPLITUDE))
             else @Suppress("DEPRECATION") v.vibrate(18)
+        } catch (e: Exception) {}
+    }
+
+    private fun tick() {
+        try {
+            val v = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                v.vibrate(VibrationEffect.createOneShot(8, 60))
+            else @Suppress("DEPRECATION") v.vibrate(8)
         } catch (e: Exception) {}
     }
 
@@ -479,6 +489,7 @@ class MainActivity : AppCompatActivity() {
         ids: List<Long> = emptyList(),
         anchor: View? = null
     ) {
+        buzz()
         val dialog = Dialog(this)
         val screenW = resources.displayMetrics.widthPixels
         val screenH = resources.displayMetrics.heightPixels
@@ -542,29 +553,34 @@ class MainActivity : AppCompatActivity() {
         }
         preview.addView(previewTexts)
 
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            isClickable = true
+        val actions = mutableListOf<() -> Unit>()
+        var selectedIndex = -1
+
+        val highlight = View(this).apply {
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#C7141414"))
-                cornerRadius = dp(26).toFloat()
-                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+                setColor(Color.parseColor("#33FFFFFF"))
+                cornerRadius = dp(21).toFloat()
             }
+            layoutParams = FrameLayout.LayoutParams(-1, dp(42)).apply {
+                setMargins(dp(6), dp(10), dp(6), 0)
+            }
+            alpha = 0f
+        }
+
+        val optionsBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             setPadding(dp(6), dp(8), dp(6), dp(8))
-            layoutParams = LinearLayout.LayoutParams((screenW * 0.64).toInt(), -2)
         }
 
         fun option(label: String, color: String = "#FFFFFF", onClick: () -> Unit) {
-            box.addView(TextView(this).apply {
+            actions.add(onClick)
+            optionsBox.addView(TextView(this).apply {
                 text = label
                 textSize = 16f
                 setTextColor(Color.parseColor(color))
-                setPadding(dp(18), dp(11), dp(18), dp(11))
-                foreground = ripple()
-                setOnClickListener {
-                    dialog.dismiss()
-                    onClick()
-                }
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(18), 0, dp(18), 0)
+                layoutParams = LinearLayout.LayoutParams(-1, dp(46))
             })
         }
 
@@ -628,6 +644,74 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        fun moveHighlight(index: Int, animate: Boolean) {
+            val targetY = (index * dp(46)).toFloat()
+            highlight.animate().cancel()
+            if (!animate) {
+                highlight.translationY = targetY
+                highlight.alpha = 1f
+                return
+            }
+            val distance = Math.abs(targetY - highlight.translationY)
+            val stretch = 1f + (distance / dp(220)).coerceAtMost(0.45f)
+            highlight.scaleY = stretch
+            highlight.animate()
+                .translationY(targetY)
+                .alpha(1f)
+                .setDuration(190)
+                .setInterpolator(OvershootInterpolator(1.4f))
+                .withEndAction {
+                    highlight.animate().scaleY(1f).setDuration(130)
+                        .setInterpolator(DecelerateInterpolator()).start()
+                }
+                .start()
+        }
+
+        optionsBox.setOnTouchListener { _, event ->
+            val index = ((event.y - dp(8)) / dp(46)).toInt()
+                .coerceIn(0, actions.lastIndex)
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    selectedIndex = index
+                    moveHighlight(index, false)
+                    tick()
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (index != selectedIndex) {
+                        selectedIndex = index
+                        moveHighlight(index, true)
+                        tick()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val action = actions.getOrNull(selectedIndex)
+                    dialog.dismiss()
+                    action?.invoke()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    highlight.animate().alpha(0f).setDuration(150).start()
+                    selectedIndex = -1
+                    true
+                }
+                else -> true
+            }
+        }
+
+        val box = FrameLayout(this).apply {
+            isClickable = true
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#C7141414"))
+                cornerRadius = dp(26).toFloat()
+                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+            }
+            layoutParams = LinearLayout.LayoutParams((screenW * 0.64).toInt(), -2)
+        }
+        box.addView(highlight)
+        box.addView(optionsBox)
+
         if (menuAbove) {
             container.addView(box)
             container.addView(preview)
@@ -660,6 +744,21 @@ class MainActivity : AppCompatActivity() {
             }
         }
         dialog.show()
+
+        container.post {
+            container.pivotX = dp(40).toFloat()
+            container.pivotY = if (menuAbove) container.height.toFloat() else 0f
+            container.alpha = 0f
+            container.scaleX = 0.86f
+            container.scaleY = 0.78f
+            container.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(300)
+                .setInterpolator(OvershootInterpolator(1.25f))
+                .start()
+        }
     }
 
     private fun hideSheet() {
@@ -725,21 +824,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             setPadding(0, dp(8), 0, 0)
             foreground = ripple()
-        }
-        box.addView(TextView(this).apply {
-            text = name; textSize = 17f; gravity = Gravity.CENTER
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(if (selected) Color.parseColor("#3B82F6") else Color.WHITE)
-        })
-        box.addView(View(this).apply {
-            setBackgroundColor(if (selected) Color.parseColor("#3B82F6") else Color.TRANSPARENT)
-            layoutParams = LinearLayout.LayoutParams(dp(56), dp(2)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(6)
-            }
-        })
-        return box
-    }
-        private fun loadContacts() {
+    private fun loadContacts() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS)
             != PackageManager.PERMISSION_GRANTED) return
         try {
@@ -1137,4 +1222,4 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(number)}")))
         } else askPermissions()
     }
-}
+        }
