@@ -478,50 +478,59 @@ class MainActivity : AppCompatActivity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#2B2B2B"))
-                cornerRadius = dp(22).toFloat()
+                setColor(Color.parseColor("#C7141414"))
+                cornerRadius = dp(26).toFloat()
+                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
             }
-            setPadding(0, dp(8), 0, dp(8))
+            setPadding(dp(6), dp(8), dp(6), dp(8))
         }
 
-        fun option(label: String, showDivider: Boolean = true, onClick: () -> Unit) {
-            box.addView(TextView(this).apply {
-                text = label
-                textSize = 19f
-                setTextColor(Color.WHITE)
-                setPadding(dp(26), dp(17), dp(26), dp(17))
+        fun option(icon: String, label: String, color: String = "#FFFFFF", onClick: () -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(11), dp(18), dp(11))
                 foreground = ripple()
                 setOnClickListener {
                     dialog.dismiss()
                     onClick()
                 }
-            })
-            if (showDivider) {
-                box.addView(View(this).apply {
-                    setBackgroundColor(Color.parseColor("#3D3D3D"))
-                    layoutParams = LinearLayout.LayoutParams(-1, dp(1))
-                })
             }
+            row.addView(TextView(this).apply {
+                text = icon
+                textSize = 19f
+                setTextColor(Color.parseColor(color))
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(34), -2).apply {
+                    rightMargin = dp(14)
+                }
+            })
+            row.addView(TextView(this).apply {
+                text = label
+                textSize = 16f
+                setTextColor(Color.parseColor(color))
+            })
+            box.addView(row)
         }
 
-        option("Copy number") {
+        option("⧉", "Copy number") {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("number", number))
             Toast.makeText(this, "Number copied", Toast.LENGTH_SHORT).show()
         }
 
-        option("Send message") {
+        option("✉", "Send message") {
             startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$number")))
         }
 
-        option("Edit before calling") {
+        option("✎", "Edit before calling") {
             if (showingContacts) selectTab(false)
             numberInput.text = number
             renderRecents()
             showSheet()
         }
 
-        option("Add to Blocklist", showDivider = ids.isNotEmpty()) {
+        option("⊘", "Add to Blocklist") {
             try {
                 if (!BlockedNumberContract.canCurrentUserBlockNumbers(this)) {
                     Toast.makeText(
@@ -545,7 +554,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (ids.isNotEmpty()) {
-            option("Delete", showDivider = false) {
+            option("🗑", "Delete", "#FF6B6B") {
                 try {
                     contentResolver.delete(
                         CallLog.Calls.CONTENT_URI,
@@ -567,9 +576,15 @@ class MainActivity : AppCompatActivity() {
         dialog.setContentView(box)
         dialog.window?.apply {
             setBackgroundDrawableResource(android.R.color.transparent)
-            setLayout((resources.displayMetrics.widthPixels * 0.78).toInt(), -2)
+            setLayout((resources.displayMetrics.widthPixels * 0.64).toInt(), -2)
             setGravity(Gravity.CENTER)
-            setDimAmount(0.55f)
+            setDimAmount(0.25f)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                attributes = attributes.apply {
+                    blurBehindRadius = dp(30)
+                }
+            }
         }
         dialog.show()
     }
