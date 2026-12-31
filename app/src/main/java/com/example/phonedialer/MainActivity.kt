@@ -235,7 +235,7 @@ class MainActivity : AppCompatActivity() {
         }
         recentsScroll = ScrollView(this).apply {
             setBackgroundColor(Color.BLACK)
-            layoutParams = FrameLayout.LayoutParams(-1, -1)
+            layoutParams = LinearLayout.LayoutParams(-1, -1)
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
         }
         recentsBox = LinearLayout(this).apply {
@@ -571,6 +571,16 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(6), dp(8), dp(6), dp(8))
         }
 
+        val box = FrameLayout(this).apply {
+            isClickable = true
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#C7141414"))
+                cornerRadius = dp(26).toFloat()
+                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+            }
+            layoutParams = LinearLayout.LayoutParams((screenW * 0.64).toInt(), -2)
+        }
+
         fun option(label: String, color: String = "#FFFFFF", onClick: () -> Unit) {
             actions.add(onClick)
             optionsBox.addView(TextView(this).apply {
@@ -643,8 +653,28 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        fun stretchBox(downward: Boolean) {
+            if (box.height == 0) return
+            box.pivotX = box.width / 2f
+            box.pivotY = if (downward) 0f else box.height.toFloat()
+            box.animate().cancel()
+            box.animate()
+                .scaleY(1.055f)
+                .scaleX(0.985f)
+                .setDuration(150)
+                .setInterpolator(DecelerateInterpolator())
+                .withEndAction {
+                    box.animate().scaleY(1f).scaleX(1f)
+                        .setDuration(220)
+                        .setInterpolator(OvershootInterpolator(2.2f))
+                        .start()
+                }
+                .start()
+        }
+
         fun moveHighlight(index: Int, animate: Boolean) {
             val targetY = (index * dp(46)).toFloat()
+            val downward = targetY > highlight.translationY
             highlight.animate().cancel()
             if (!animate) {
                 highlight.translationY = targetY
@@ -652,6 +682,7 @@ class MainActivity : AppCompatActivity() {
                 highlight.alpha = 1f
                 return
             }
+            stretchBox(downward)
             val distance = Math.abs(targetY - highlight.translationY)
             val stretch = 1f + (distance / dp(110)).coerceAtMost(0.9f)
             highlight.animate()
@@ -681,38 +712,47 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (!inside) {
-                        if (!fingerOutside) {
-                            fingerOutside = true
-                            tick()
-                        }
-                    } else {
-                        val index = ((event.y - dp(8)) / dp(46)).toInt()
-                            .coerceIn(0, actions.lastIndex)
-                        if (fingerOutside) {
-                            fingerOutside = false
-                            if (index != selectedIndex) {
-                                selectedIndex = index
-                                moveHighlight(index, true)
-                            }
-                            tick()
-                        } else if (index != selectedIndex) {
-                            selectedIndex = index
-                            moveHighlight(index, true)
-                            tick()
-                        }
+                    val index = ((event.y - dp(8)) / dp(46)).toInt()
+                        .coerceIn(0, actions.lastIndex)
+                    if (index != selectedIndex) {
+                        selectedIndex = index
+                        moveHighlight(index, true)
+                        tick()
+                    }
+                    if (!inside && !fingerOutside) {
+                        fingerOutside = true
+                        tick()
+                    } else if (inside && fingerOutside) {
+                        fingerOutside = false
+                        tick()
+                    }
+                    if (event.y < 0 || event.y > view.height) {
+                        val excess = if (event.y < 0) -event.y else event.y - view.height
+                        val stretch = 1f + (excess / dp(700)).coerceAtMost(0.12f)
+                        box.pivotX = box.width / 2f
+                        box.pivotY = if (event.y < 0) box.height.toFloat() else 0f
+                        box.animate().cancel()
+                        box.scaleY = stretch
+                        box.scaleX = 1f - (stretch - 1f) * 0.25f
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    val action = if (inside && !fingerOutside)
-                        actions.getOrNull(selectedIndex) else null
-                    dialog.dismiss()
-                    action?.invoke()
+                    box.animate().scaleY(1f).scaleX(1f)
+                        .setDuration(220)
+                        .setInterpolator(OvershootInterpolator(2.2f))
+                        .start()
+                    if (inside && !fingerOutside) {
+                        val action = actions.getOrNull(selectedIndex)
+                        dialog.dismiss()
+                        action?.invoke()
+                    } else {
+                        fingerOutside = false
+                    }
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
-                    selectedIndex = -1
+                    box.animate().scaleY(1f).scaleX(1f).setDuration(200).start()
                     fingerOutside = false
                     true
                 }
@@ -720,15 +760,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val box = FrameLayout(this).apply {
-            isClickable = true
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#C7141414"))
-                cornerRadius = dp(26).toFloat()
-                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
-            }
-            layoutParams = LinearLayout.LayoutParams((screenW * 0.64).toInt(), -2)
-        }
         box.addView(highlight)
         box.addView(optionsBox)
 
