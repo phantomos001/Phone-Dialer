@@ -1,7 +1,10 @@
 package com.example.phonedialer
 
 import android.Manifest
+import android.app.AlertDialog
 import android.app.role.RoleManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -18,6 +21,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -40,6 +44,7 @@ class MainActivity : AppCompatActivity() {
     private var showingContacts = false
     private var editMode = false
     private var sheetHidden = false
+    private var sheetAnimating = false
     private var lastScrollY = 0
     private val selectedIds = mutableSetOf<Long>()
     private val allContacts = mutableListOf<Pair<String, String>>()
@@ -68,6 +73,7 @@ class MainActivity : AppCompatActivity() {
                 editMode = !editMode
                 selectedIds.clear()
                 text = if (editMode) "Cancel" else "Edit"
+                if (editMode) hideSheet() else showSheet()
                 loadRecents()
             }
         }
@@ -85,8 +91,8 @@ class MainActivity : AppCompatActivity() {
         phoneLine = phoneTab.getChildAt(1)
         contactsTabText = contactsTab.getChildAt(0) as TextView
         contactsLine = contactsTab.getChildAt(1)
-        phoneTab.setOnClickListener { selectTab(false) }
-        contactsTab.setOnClickListener { selectTab(true) }
+        phoneTab.setOnClickListener { if (showingContacts) selectTab(false) }
+        contactsTab.setOnClickListener { if (!showingContacts) selectTab(true) }
         tabs.addView(phoneTab)
         tabs.addView(contactsTab)
         root.addView(tabs)
@@ -115,20 +121,15 @@ class MainActivity : AppCompatActivity() {
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
         }
-        listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        listBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(460))
+        }
         scroll.addView(listBox)
         scroll.setOnScrollChangeListener { _, _, y, _, _ ->
-            if (showingContacts) return@setOnScrollChangeListener
             val dy = y - lastScrollY
             lastScrollY = y
-            if (dy > 12 && !sheetHidden) {
-                sheetHidden = true
-                sheet.animate().translationY(sheet.height.toFloat()).setDuration(250)
-                    .withEndAction { sheet.visibility = View.GONE; fab.visibility = View.VISIBLE }
-                    .start()
-            } else if (dy < -12 && sheetHidden) {
-                showSheet()
-            }
+            if (!showingContacts && !editMode && dy > 15 && y > 50) hideSheet()
         }
         root.addView(scroll)
 
@@ -140,7 +141,7 @@ class MainActivity : AppCompatActivity() {
             }
             setPadding(0, dp(14), 0, dp(14))
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                setMargins(dp(16), dp(6), dp(16), dp(6))
+                setMargins(dp(16), dp(6), dp(16), dp(16))
             }
             visibility = View.GONE
             setOnClickListener {
@@ -153,10 +154,12 @@ class MainActivity : AppCompatActivity() {
                 selectedIds.clear()
                 editMode = false
                 editBtn.text = "Edit"
+                showSheet()
                 loadRecents()
             }
         }
         root.addView(deleteBar)
+        frame.addView(root)
                 sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
@@ -164,6 +167,9 @@ class MainActivity : AppCompatActivity() {
                 cornerRadii = floatArrayOf(dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), 0f, 0f, 0f, 0f)
             }
             setPadding(dp(24), dp(10), dp(24), dp(18))
+            layoutParams = FrameLayout.LayoutParams(-1, -2).apply {
+                gravity = Gravity.BOTTOM
+            }
         }
         sheet.addView(View(this).apply {
             background = GradientDrawable().apply {
@@ -240,8 +246,7 @@ class MainActivity : AppCompatActivity() {
             setOnLongClickListener { numberInput.text = ""; true }
         })
         sheet.addView(bottom)
-        root.addView(sheet)
-        frame.addView(root)
+        frame.addView(sheet)
 
         fab = TextView(this).apply {
             text = "⠿"; textSize = 30f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
@@ -266,12 +271,30 @@ class MainActivity : AppCompatActivity() {
         Thread { loadContacts() }.start()
     }
 
+    private fun hideSheet() {
+        if (sheetHidden || sheetAnimating) return
+        sheetHidden = true
+        sheetAnimating = true
+        sheet.animate().translationY(sheet.height.toFloat())
+            .setDuration(280).setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                sheet.visibility = View.GONE
+                sheetAnimating = false
+                if (!editMode) fab.visibility = View.VISIBLE
+            }.start()
+    }
+
     private fun showSheet() {
+        if (!sheetHidden && sheet.visibility == View.VISIBLE) return
         sheetHidden = false
+        sheetAnimating = true
         fab.visibility = View.GONE
+        sheet.animate().cancel()
         sheet.visibility = View.VISIBLE
         sheet.translationY = sheet.height.toFloat()
-        sheet.animate().translationY(0f).setDuration(250).start()
+        sheet.animate().translationY(0f)
+            .setDuration(280).setInterpolator(DecelerateInterpolator())
+            .withEndAction { sheetAnimating = false }.start()
     }
 
     private fun selectTab(contacts: Boolean) {
@@ -284,25 +307,26 @@ class MainActivity : AppCompatActivity() {
         phoneLine.setBackgroundColor(if (contacts) Color.TRANSPARENT else Color.parseColor("#3B82F6"))
         contactsLine.setBackgroundColor(if (contacts) Color.parseColor("#3B82F6") else Color.TRANSPARENT)
         searchBox.visibility = if (contacts) View.VISIBLE else View.GONE
+        listBox.setPadding(0, 0, 0, if (contacts) dp(110) else dp(460))
 
         if (contacts) {
-            sheet.animate().translationY(sheet.height.toFloat()).setDuration(220)
-                .withEndAction { sheet.visibility = View.GONE; fab.visibility = View.VISIBLE }
-                .start()
+            hideSheet()
             if (allContacts.isEmpty()) {
                 Thread {
                     loadContacts()
-                    runOnUiThread { showContacts(searchBox.text.toString()) }
+                    runOnUiThread { if (showingContacts) showContacts(searchBox.text.toString()) }
                 }.start()
             } else showContacts(searchBox.text.toString())
         } else {
-            showSheet()
             loadRecents()
+            showSheet()
         }
 
+        listBox.animate().cancel()
         listBox.alpha = 0f
-        listBox.translationX = if (contacts) 80f else -80f
-        listBox.animate().alpha(1f).translationX(0f).setDuration(220).start()
+        listBox.translationX = if (contacts) dp(40).toFloat() else -dp(40).toFloat()
+        listBox.animate().alpha(1f).translationX(0f)
+            .setDuration(260).setInterpolator(DecelerateInterpolator()).start()
     }
 
     private fun tabView(name: String, selected: Boolean): LinearLayout {
@@ -345,15 +369,20 @@ class MainActivity : AppCompatActivity() {
             if (seen.add(name + number)) temp.add(name to number)
         }
         cursor.close()
-        allContacts.clear()
-        allContacts.addAll(temp)
+        synchronized(allContacts) {
+            allContacts.clear()
+            allContacts.addAll(temp)
+        }
     }
 
     private fun showContacts(query: String) {
         listBox.removeAllViews()
         val colors = listOf("#2563EB", "#F59E0B", "#0EA5E9", "#14B8A6", "#F97316", "#8B5CF6")
         var lastLetter = ""
-        for ((name, number) in allContacts) {
+        var shown = 0
+        val snapshot = synchronized(allContacts) { allContacts.toList() }
+        for ((name, number) in snapshot) {
+            if (shown >= 120) break
             if (query.isNotBlank() &&
                 !name.contains(query, true) && !number.contains(query)) continue
             val letter = name.firstOrNull()?.uppercase() ?: "#"
@@ -370,6 +399,21 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(20), dp(7), dp(20), dp(7))
                 setOnClickListener { makeCall(number) }
+                setOnLongClickListener {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle(name)
+                        .setMessage(number)
+                        .setItems(arrayOf("Call", "Copy number")) { _, which ->
+                            if (which == 0) makeCall(number)
+                            else {
+                                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("number", number))
+                                Toast.makeText(this@MainActivity, "Number copy ho gaya", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        .show()
+                    true
+                }
             }
             row.addView(TextView(this).apply {
                 text = letter; textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
@@ -385,6 +429,7 @@ class MainActivity : AppCompatActivity() {
                 text = name; textSize = 18f; setTextColor(Color.WHITE)
             })
             listBox.addView(row)
+            shown++
         }
     }
 
