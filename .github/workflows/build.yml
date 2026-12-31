@@ -18,11 +18,11 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Download Gradle 8.7 (Mirror)
+      - name: Download Gradle 8.9 (Mirror)
         run: |
-          wget -q https://mirrors.cloud.tencent.com/gradle/gradle-8.7-bin.zip
-          unzip -q gradle-8.7-bin.zip
-          echo "$PWD/gradle-8.7/bin" >> $GITHUB_PATH
+          wget -q https://mirrors.cloud.tencent.com/gradle/gradle-8.9-bin.zip
+          unzip -q gradle-8.9-bin.zip
+          echo "$PWD/gradle-8.9/bin" >> $GITHUB_PATH
 
       - name: Build APK
         run: gradle :app:assembleDebug --stacktrace
