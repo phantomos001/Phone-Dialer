@@ -22,18 +22,20 @@ class InCallActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val layout = LinearLayout(this).apply {
+        val ctx = this@InCallActivity
+
+        val layout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 96, 48, 48)
         }
 
-        callerText = TextView(this).apply {
+        callerText = TextView(ctx).apply {
             textSize = 26f
             text = "Incoming Call"
         }
         layout.addView(callerText)
 
-        answerBtn = Button(this).apply {
+        answerBtn = Button(ctx).apply {
             text = "ANSWER"
             setOnClickListener {
                 MyInCallService.currentCall?.answer()
@@ -41,7 +43,7 @@ class InCallActivity : AppCompatActivity() {
         }
         layout.addView(answerBtn)
 
-        declineBtn = Button(this).apply {
+        declineBtn = Button(ctx).apply {
             text = "DECLINE / HANGUP"
             setOnClickListener {
                 MyInCallService.currentCall?.disconnect()
