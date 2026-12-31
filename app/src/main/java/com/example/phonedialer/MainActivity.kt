@@ -100,8 +100,8 @@ class MainActivity : AppCompatActivity() {
         try {
             val v = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                v.vibrate(VibrationEffect.createOneShot(8, 60))
-            else @Suppress("DEPRECATION") v.vibrate(8)
+                v.vibrate(VibrationEffect.createOneShot(16, 180))
+            else @Suppress("DEPRECATION") v.vibrate(16)
         } catch (e: Exception) {}
     }
 
@@ -553,6 +553,7 @@ class MainActivity : AppCompatActivity() {
         preview.addView(previewTexts)
                 val actions = mutableListOf<() -> Unit>()
         var selectedIndex = -1
+        var fingerOutside = false
 
         val highlight = View(this).apply {
             background = GradientDrawable().apply {
@@ -647,51 +648,72 @@ class MainActivity : AppCompatActivity() {
             highlight.animate().cancel()
             if (!animate) {
                 highlight.translationY = targetY
+                highlight.scaleY = 1f
                 highlight.alpha = 1f
                 return
             }
             val distance = Math.abs(targetY - highlight.translationY)
-            val stretch = 1f + (distance / dp(220)).coerceAtMost(0.45f)
-            highlight.scaleY = stretch
+            val stretch = 1f + (distance / dp(110)).coerceAtMost(0.9f)
             highlight.animate()
                 .translationY(targetY)
+                .scaleY(stretch)
                 .alpha(1f)
-                .setDuration(190)
+                .setDuration(170)
                 .setInterpolator(OvershootInterpolator(1.4f))
                 .withEndAction {
-                    highlight.animate().scaleY(1f).setDuration(130)
-                        .setInterpolator(DecelerateInterpolator()).start()
+                    highlight.animate().scaleY(1f).setDuration(180)
+                        .setInterpolator(OvershootInterpolator(2f)).start()
                 }
                 .start()
         }
 
-        optionsBox.setOnTouchListener { _, event ->
-            val index = ((event.y - dp(8)) / dp(46)).toInt()
-                .coerceIn(0, actions.lastIndex)
+        optionsBox.setOnTouchListener { view, event ->
+            val inside = event.x >= 0 && event.x <= view.width &&
+                event.y >= 0 && event.y <= view.height
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    fingerOutside = false
+                    val index = ((event.y - dp(8)) / dp(46)).toInt()
+                        .coerceIn(0, actions.lastIndex)
                     selectedIndex = index
                     moveHighlight(index, false)
                     tick()
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (index != selectedIndex) {
-                        selectedIndex = index
-                        moveHighlight(index, true)
-                        tick()
+                    if (!inside) {
+                        if (!fingerOutside) {
+                            fingerOutside = true
+                            tick()
+                        }
+                    } else {
+                        val index = ((event.y - dp(8)) / dp(46)).toInt()
+                            .coerceIn(0, actions.lastIndex)
+                        if (fingerOutside) {
+                            fingerOutside = false
+                            if (index != selectedIndex) {
+                                selectedIndex = index
+                                moveHighlight(index, true)
+                            }
+                            tick()
+                        } else if (index != selectedIndex) {
+                            selectedIndex = index
+                            moveHighlight(index, true)
+                            tick()
+                        }
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    val action = actions.getOrNull(selectedIndex)
+                    val action = if (inside && !fingerOutside)
+                        actions.getOrNull(selectedIndex) else null
                     dialog.dismiss()
                     action?.invoke()
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
-                    highlight.animate().alpha(0f).setDuration(150).start()
                     selectedIndex = -1
+                    fingerOutside = false
                     true
                 }
                 else -> true
