@@ -38,7 +38,7 @@ class InCallActivity : AppCompatActivity() {
         answerBtn = Button(ctx).apply {
             text = "ANSWER"
             setOnClickListener {
-                MyInCallService.currentCall?.answer()
+                MyInCallService.currentCall?.answer(0)
             }
         }
         layout.addView(answerBtn)
