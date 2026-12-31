@@ -31,11 +31,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sheet: LinearLayout
     private lateinit var fab: TextView
     private lateinit var searchBox: EditText
+    private lateinit var editBtn: TextView
+    private lateinit var deleteBar: TextView
     private lateinit var phoneTabText: TextView
     private lateinit var contactsTabText: TextView
     private lateinit var phoneLine: View
     private lateinit var contactsLine: View
     private var showingContacts = false
+    private var editMode = false
+    private var sheetHidden = false
+    private var lastScrollY = 0
+    private val selectedIds = mutableSetOf<Long>()
     private val allContacts = mutableListOf<Pair<String, String>>()
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -54,10 +60,18 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(16), dp(10), dp(16), dp(4))
         }
-        topBar.addView(TextView(this).apply {
+        editBtn = TextView(this).apply {
             text = "Edit"; setTextColor(Color.parseColor("#3B82F6")); textSize = 16f
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        })
+            setOnClickListener {
+                if (showingContacts) return@setOnClickListener
+                editMode = !editMode
+                selectedIds.clear()
+                text = if (editMode) "Cancel" else "Edit"
+                loadRecents()
+            }
+        }
+        topBar.addView(editBtn)
         topBar.addView(TextView(this).apply {
             text = "⋮"; setTextColor(Color.parseColor("#3B82F6")); textSize = 22f
             setOnClickListener { requestDefaultDialer() }
@@ -103,9 +117,47 @@ class MainActivity : AppCompatActivity() {
         }
         listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(listBox)
+        scroll.setOnScrollChangeListener { _, _, y, _, _ ->
+            if (showingContacts) return@setOnScrollChangeListener
+            val dy = y - lastScrollY
+            lastScrollY = y
+            if (dy > 12 && !sheetHidden) {
+                sheetHidden = true
+                sheet.animate().translationY(sheet.height.toFloat()).setDuration(250)
+                    .withEndAction { sheet.visibility = View.GONE; fab.visibility = View.VISIBLE }
+                    .start()
+            } else if (dy < -12 && sheetHidden) {
+                showSheet()
+            }
+        }
         root.addView(scroll)
 
-        sheet = LinearLayout(this).apply {
+        deleteBar = TextView(this).apply {
+            text = "Delete (0)"; textSize = 17f; setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#2E332E")); cornerRadius = dp(16).toFloat()
+            }
+            setPadding(0, dp(14), 0, dp(14))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(dp(16), dp(6), dp(16), dp(6))
+            }
+            visibility = View.GONE
+            setOnClickListener {
+                for (id in selectedIds) {
+                    contentResolver.delete(
+                        Uri.withAppendedPath(CallLog.Calls.CONTENT_URI, id.toString()),
+                        null, null
+                    )
+                }
+                selectedIds.clear()
+                editMode = false
+                editBtn.text = "Edit"
+                loadRecents()
+            }
+        }
+        root.addView(deleteBar)
+                sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#2E332E"))
@@ -201,7 +253,9 @@ class MainActivity : AppCompatActivity() {
                 bottomMargin = dp(28)
             }
             visibility = View.GONE
-            setOnClickListener { selectTab(false) }
+            setOnClickListener {
+                if (showingContacts) selectTab(false) else showSheet()
+            }
         }
         frame.addView(fab)
 
@@ -209,19 +263,46 @@ class MainActivity : AppCompatActivity() {
         handleIncomingIntent(intent)
         askPermissions()
         loadRecents()
+        Thread { loadContacts() }.start()
+    }
+
+    private fun showSheet() {
+        sheetHidden = false
+        fab.visibility = View.GONE
+        sheet.visibility = View.VISIBLE
+        sheet.translationY = sheet.height.toFloat()
+        sheet.animate().translationY(0f).setDuration(250).start()
     }
 
     private fun selectTab(contacts: Boolean) {
         showingContacts = contacts
+        editMode = false
+        editBtn.text = "Edit"
+        deleteBar.visibility = View.GONE
         phoneTabText.setTextColor(if (contacts) Color.WHITE else Color.parseColor("#3B82F6"))
         contactsTabText.setTextColor(if (contacts) Color.parseColor("#3B82F6") else Color.WHITE)
         phoneLine.setBackgroundColor(if (contacts) Color.TRANSPARENT else Color.parseColor("#3B82F6"))
         contactsLine.setBackgroundColor(if (contacts) Color.parseColor("#3B82F6") else Color.TRANSPARENT)
-        sheet.visibility = if (contacts) View.GONE else View.VISIBLE
-        fab.visibility = if (contacts) View.VISIBLE else View.GONE
         searchBox.visibility = if (contacts) View.VISIBLE else View.GONE
-        if (contacts) { loadContacts(); showContacts(searchBox.text.toString()) }
-        else loadRecents()
+
+        if (contacts) {
+            sheet.animate().translationY(sheet.height.toFloat()).setDuration(220)
+                .withEndAction { sheet.visibility = View.GONE; fab.visibility = View.VISIBLE }
+                .start()
+            if (allContacts.isEmpty()) {
+                Thread {
+                    loadContacts()
+                    runOnUiThread { showContacts(searchBox.text.toString()) }
+                }.start()
+            } else showContacts(searchBox.text.toString())
+        } else {
+            showSheet()
+            loadRecents()
+        }
+
+        listBox.alpha = 0f
+        listBox.translationX = if (contacts) 80f else -80f
+        listBox.animate().alpha(1f).translationX(0f).setDuration(220).start()
     }
 
     private fun tabView(name: String, selected: Boolean): LinearLayout {
@@ -244,9 +325,7 @@ class MainActivity : AppCompatActivity() {
         })
         return box
     }
-
-    private fun loadContacts() {
-        allContacts.clear()
+        private fun loadContacts() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS)
             != PackageManager.PERMISSION_GRANTED) return
         val cursor = contentResolver.query(
@@ -259,12 +338,15 @@ class MainActivity : AppCompatActivity() {
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
         ) ?: return
         val seen = mutableSetOf<String>()
+        val temp = mutableListOf<Pair<String, String>>()
         while (cursor.moveToNext()) {
             val name = cursor.getString(0) ?: continue
             val number = cursor.getString(1) ?: continue
-            if (seen.add(name + number)) allContacts.add(name to number)
+            if (seen.add(name + number)) temp.add(name to number)
         }
         cursor.close()
+        allContacts.clear()
+        allContacts.addAll(temp)
     }
 
     private fun showContacts(query: String) {
@@ -308,12 +390,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadRecents() {
         listBox.removeAllViews()
+        deleteBar.visibility = if (editMode) View.VISIBLE else View.GONE
+        deleteBar.text = "Delete (${selectedIds.size})"
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG)
             != PackageManager.PERMISSION_GRANTED) return
         val fmt = SimpleDateFormat("h:mm a", Locale.getDefault())
         val cursor = contentResolver.query(
             CallLog.Calls.CONTENT_URI,
-            arrayOf(CallLog.Calls.CACHED_NAME, CallLog.Calls.NUMBER, CallLog.Calls.DATE),
+            arrayOf(CallLog.Calls.CACHED_NAME, CallLog.Calls.NUMBER, CallLog.Calls.DATE, CallLog.Calls._ID),
             null, null, CallLog.Calls.DATE + " DESC"
         ) ?: return
         var count = 0
@@ -321,11 +405,20 @@ class MainActivity : AppCompatActivity() {
             val name = cursor.getString(0)
             val number = cursor.getString(1) ?: ""
             val date = cursor.getLong(2)
+            val id = cursor.getLong(3)
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(20), dp(10), dp(20), dp(10))
-                setOnClickListener { numberInput.text = number }
+                setOnClickListener { if (!editMode) numberInput.text = number }
+            }
+            if (editMode) {
+                row.addView(CheckBox(this).apply {
+                    setOnCheckedChangeListener { _, checked ->
+                        if (checked) selectedIds.add(id) else selectedIds.remove(id)
+                        deleteBar.text = "Delete (${selectedIds.size})"
+                    }
+                })
             }
             val texts = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -352,7 +445,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::listBox.isInitialized && !showingContacts) loadRecents()
+        if (::listBox.isInitialized && !showingContacts && !editMode) loadRecents()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -387,6 +480,7 @@ class MainActivity : AppCompatActivity() {
         val perms = mutableListOf(
             Manifest.permission.CALL_PHONE,
             Manifest.permission.READ_CALL_LOG,
+            Manifest.permission.WRITE_CALL_LOG,
             Manifest.permission.READ_CONTACTS
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
