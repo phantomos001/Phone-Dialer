@@ -6,6 +6,7 @@ import android.app.Dialog
 import android.app.role.RoleManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -17,6 +18,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.provider.BlockedNumberContract
 import android.provider.CallLog
 import android.provider.ContactsContract
 import android.telecom.TelecomManager
@@ -476,58 +478,74 @@ class MainActivity : AppCompatActivity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1C1F1C"))
-                cornerRadii = floatArrayOf(
-                    dp(20).toFloat(), dp(20).toFloat(),
-                    dp(20).toFloat(), dp(20).toFloat(),
-                    0f, 0f, 0f, 0f
-                )
+                setColor(Color.parseColor("#2B2B2B"))
+                cornerRadius = dp(22).toFloat()
             }
-            setPadding(dp(20), dp(18), dp(20), dp(14))
+            setPadding(0, dp(8), 0, dp(8))
         }
-        box.addView(TextView(this).apply {
-            text = if (name.isNullOrBlank()) number else name
-            textSize = 18f; setTextColor(Color.WHITE)
-            setTypeface(null, Typeface.BOLD)
-        })
-        if (!name.isNullOrBlank()) {
-            box.addView(TextView(this).apply {
-                text = number; textSize = 14f
-                setTextColor(Color.parseColor("#9AA09A"))
-                setPadding(0, dp(2), 0, 0)
-            })
-        }
-        box.addView(View(this).apply {
-            setBackgroundColor(Color.parseColor("#2E332E"))
-            layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply {
-                topMargin = dp(16); bottomMargin = dp(6)
-            }
-        })
 
-        fun option(label: String, color: String = "#FFFFFF", onClick: () -> Unit) {
+        fun option(label: String, showDivider: Boolean = true, onClick: () -> Unit) {
             box.addView(TextView(this).apply {
-                text = label; textSize = 16f
-                setTextColor(Color.parseColor(color))
-                setPadding(dp(4), dp(13), dp(4), dp(13))
+                text = label
+                textSize = 19f
+                setTextColor(Color.WHITE)
+                setPadding(dp(26), dp(17), dp(26), dp(17))
                 foreground = ripple()
                 setOnClickListener {
                     dialog.dismiss()
                     onClick()
                 }
             })
+            if (showDivider) {
+                box.addView(View(this).apply {
+                    setBackgroundColor(Color.parseColor("#3D3D3D"))
+                    layoutParams = LinearLayout.LayoutParams(-1, dp(1))
+                })
+            }
         }
 
-        option("Call") { makeCall(number) }
-        option("Send message") {
-            startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$number")))
-        }
         option("Copy number") {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("number", number))
             Toast.makeText(this, "Number copied", Toast.LENGTH_SHORT).show()
         }
+
+        option("Send message") {
+            startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$number")))
+        }
+
+        option("Edit before calling") {
+            if (showingContacts) selectTab(false)
+            numberInput.text = number
+            renderRecents()
+            showSheet()
+        }
+
+        option("Add to Blocklist", showDivider = ids.isNotEmpty()) {
+            try {
+                if (!BlockedNumberContract.canCurrentUserBlockNumbers(this)) {
+                    Toast.makeText(
+                        this,
+                        "Set this app as the default phone app first",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    val values = ContentValues().apply {
+                        put(BlockedNumberContract.BlockedNumbers.COLUMN_ORIGINAL_NUMBER, number)
+                    }
+                    contentResolver.insert(
+                        BlockedNumberContract.BlockedNumbers.CONTENT_URI,
+                        values
+                    )
+                    Toast.makeText(this, "Added to Blocklist", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this, "Unable to block this number", Toast.LENGTH_LONG).show()
+            }
+        }
+
         if (ids.isNotEmpty()) {
-            option("Delete from history", "#EF4444") {
+            option("Delete", showDivider = false) {
                 try {
                     contentResolver.delete(
                         CallLog.Calls.CONTENT_URI,
@@ -537,7 +555,11 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, "Deleted from history", Toast.LENGTH_SHORT).show()
                     loadRecents()
                 } catch (e: Exception) {
-                    Toast.makeText(this, "Set this app as the default phone app first", Toast.LENGTH_LONG).show()
+                    Toast.makeText(
+                        this,
+                        "Set this app as the default phone app first",
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             }
         }
@@ -545,8 +567,9 @@ class MainActivity : AppCompatActivity() {
         dialog.setContentView(box)
         dialog.window?.apply {
             setBackgroundDrawableResource(android.R.color.transparent)
-            setLayout(-1, -2)
-            setGravity(Gravity.BOTTOM)
+            setLayout((resources.displayMetrics.widthPixels * 0.78).toInt(), -2)
+            setGravity(Gravity.CENTER)
+            setDimAmount(0.55f)
         }
         dialog.show()
     }
