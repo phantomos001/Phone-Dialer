@@ -57,12 +57,14 @@ class MainActivity : AppCompatActivity() {
     private var touchDownX = 0f
     private var touchDownY = 0f
     private var swiping = false
-    private var contactsLoaded = false
     private var lastSwipeEnd = 0L
-    private var recentsLimit = 80
-    private var contactsLimit = 80
+    private var recentsRendered = 0
+    private var contactsRendered = 0
+    private var lastDayRendered = ""
+    private var lastLetterRendered = ""
     private val selectedIds = mutableSetOf<Long>()
     private val allContacts = mutableListOf<Pair<String, String>>()
+    private var filteredContacts = listOf<Pair<String, String>>()
 
     data class Entry(val name: String?, val number: String, val date: Long, val type: Int, val ids: MutableList<Long>)
     private val recentEntries = mutableListOf<Entry>()
@@ -70,6 +72,7 @@ class MainActivity : AppCompatActivity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun pageWidth() = resources.displayMetrics.widthPixels.toFloat()
     private fun clickAllowed() = System.currentTimeMillis() - lastSwipeEnd > 350
+    private fun dots() = "• • •\n• • •\n• • •\n•"
 
     private fun ripple(): android.graphics.drawable.Drawable? {
         val tv = TypedValue()
@@ -126,9 +129,9 @@ class MainActivity : AppCompatActivity() {
         recentsScroll.animate().cancel()
         contactsScroll.animate().cancel()
         recentsScroll.animate().translationX(if (contacts) -w else 0f)
-            .setDuration(260).setInterpolator(DecelerateInterpolator()).start()
+            .setDuration(240).setInterpolator(DecelerateInterpolator()).start()
         contactsScroll.animate().translationX(if (contacts) 0f else w)
-            .setDuration(260).setInterpolator(DecelerateInterpolator()).start()
+            .setDuration(240).setInterpolator(DecelerateInterpolator()).start()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -204,10 +207,7 @@ class MainActivity : AppCompatActivity() {
             }
             visibility = View.GONE
             addTextChangedListener(object : TextWatcher {
-                override fun afterTextChanged(s: Editable?) {
-                    contactsLimit = 80
-                    showContacts(s.toString())
-                }
+                override fun afterTextChanged(s: Editable?) { showContacts(s.toString()) }
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             })
@@ -221,6 +221,7 @@ class MainActivity : AppCompatActivity() {
         recentsScroll = ScrollView(this).apply {
             setBackgroundColor(Color.BLACK)
             layoutParams = FrameLayout.LayoutParams(-1, -1)
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
         }
         recentsBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -233,11 +234,8 @@ class MainActivity : AppCompatActivity() {
             lastScrollY = y
             if (!showingContacts && !editMode && dy > 15 && y > 50) hideSheet()
             val child = recentsScroll.getChildAt(0)
-            if (child != null && y + recentsScroll.height > child.height - dp(600)) {
-                if (recentsLimit < 500) {
-                    recentsLimit += 80
-                    renderRecents()
-                }
+            if (child != null && y + recentsScroll.height > child.height - dp(800)) {
+                appendRecents()
             }
         }
         pages.addView(recentsScroll)
@@ -246,18 +244,18 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.BLACK)
             layoutParams = FrameLayout.LayoutParams(-1, -1)
             translationX = pageWidth()
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
         }
         contactsBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
-            setPadding(0, 0, 0, dp(110))
+            setPadding(0, 0, 0, dp(60))
         }
         contactsScroll.addView(contactsBox)
         contactsScroll.setOnScrollChangeListener { _, _, y, _, _ ->
             val child = contactsScroll.getChildAt(0)
-            if (child != null && y + contactsScroll.height > child.height - dp(600)) {
-                contactsLimit += 80
-                showContacts(searchBox.text.toString())
+            if (child != null && y + contactsScroll.height > child.height - dp(800)) {
+                appendContacts()
             }
         }
         pages.addView(contactsScroll)
@@ -368,7 +366,8 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(8), 0, 0)
         }
         bottom.addView(TextView(this).apply {
-            text = "⠿"; textSize = 26f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            text = dots(); textSize = 11f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setLineSpacing(0f, 0.85f)
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             foreground = ripple()
             setOnClickListener { selectTab(true) }
@@ -408,7 +407,8 @@ class MainActivity : AppCompatActivity() {
         frame.addView(sheet)
 
         fab = TextView(this).apply {
-            text = "⠿"; textSize = 30f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            text = dots(); textSize = 13f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setLineSpacing(0f, 0.85f)
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#22C55E")); shape = GradientDrawable.OVAL
             }
@@ -417,9 +417,7 @@ class MainActivity : AppCompatActivity() {
                 bottomMargin = dp(28)
             }
             visibility = View.GONE
-            setOnClickListener {
-                if (showingContacts) selectTab(false) else showSheet()
-            }
+            setOnClickListener { showSheet() }
         }
         frame.addView(fab)
 
@@ -427,13 +425,29 @@ class MainActivity : AppCompatActivity() {
         handleIncomingIntent(intent)
         askPermissions()
         loadRecents()
+        ensureContacts()
+    }
+
+    private fun ensureContacts() {
+        val empty = synchronized(allContacts) { allContacts.isEmpty() }
+        if (!empty) return
         Thread {
             loadContacts()
             runOnUiThread {
-                contactsLoaded = true
-                showContacts("")
+                showContacts(searchBox.text.toString())
+                if (numberInput.text.isNotBlank()) renderRecents()
             }
         }.start()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        loadRecents()
+        ensureContacts()
     }
 
     private fun showMenu() {
@@ -567,12 +581,12 @@ class MainActivity : AppCompatActivity() {
         sheetAnimating = true
         sheet.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         sheet.animate().translationY(sheet.height.toFloat())
-            .setDuration(280).setInterpolator(DecelerateInterpolator())
+            .setDuration(260).setInterpolator(DecelerateInterpolator())
             .withEndAction {
                 sheet.visibility = View.GONE
                 sheet.setLayerType(View.LAYER_TYPE_NONE, null)
                 sheetAnimating = false
-                if (!editMode) fab.visibility = View.VISIBLE
+                if (!editMode && !showingContacts) fab.visibility = View.VISIBLE
             }.start()
     }
 
@@ -586,7 +600,7 @@ class MainActivity : AppCompatActivity() {
         sheet.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         sheet.translationY = sheet.height.toFloat()
         sheet.animate().translationY(0f)
-            .setDuration(280).setInterpolator(DecelerateInterpolator())
+            .setDuration(260).setInterpolator(DecelerateInterpolator())
             .withEndAction {
                 sheet.setLayerType(View.LAYER_TYPE_NONE, null)
                 sheetAnimating = false
@@ -605,11 +619,10 @@ class MainActivity : AppCompatActivity() {
         searchBox.visibility = if (contacts) View.VISIBLE else View.GONE
 
         if (contacts) {
+            fab.visibility = View.GONE
             hideSheet()
-            if (!contactsLoaded || contactsBox.childCount == 0) {
-                contactsLoaded = true
-                showContacts(searchBox.text.toString())
-            }
+            showContacts(searchBox.text.toString())
+            ensureContacts()
         } else {
             renderRecents()
             showSheet()
@@ -642,27 +655,29 @@ class MainActivity : AppCompatActivity() {
         private fun loadContacts() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS)
             != PackageManager.PERMISSION_GRANTED) return
-        val cursor = contentResolver.query(
-            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-            arrayOf(
-                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                ContactsContract.CommonDataKinds.Phone.NUMBER
-            ),
-            null, null,
-            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
-        ) ?: return
-        val seen = mutableSetOf<String>()
-        val temp = mutableListOf<Pair<String, String>>()
-        while (cursor.moveToNext()) {
-            val name = cursor.getString(0) ?: continue
-            val number = cursor.getString(1) ?: continue
-            if (seen.add(name + number)) temp.add(name to number)
-        }
-        cursor.close()
-        synchronized(allContacts) {
-            allContacts.clear()
-            allContacts.addAll(temp)
-        }
+        try {
+            val cursor = contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                ),
+                null, null,
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
+            ) ?: return
+            val seen = mutableSetOf<String>()
+            val temp = mutableListOf<Pair<String, String>>()
+            while (cursor.moveToNext()) {
+                val name = cursor.getString(0) ?: continue
+                val number = cursor.getString(1) ?: continue
+                if (seen.add(name + number)) temp.add(name to number)
+            }
+            cursor.close()
+            synchronized(allContacts) {
+                allContacts.clear()
+                allContacts.addAll(temp)
+            }
+        } catch (e: Exception) {}
     }
 
     private fun callIcon(number: String): TextView {
@@ -676,12 +691,57 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showContacts(query: String) {
-        contactsBox.removeAllViews()
+    private fun contactRow(name: String, number: String): LinearLayout {
         val colors = listOf("#2563EB", "#F59E0B", "#0EA5E9", "#14B8A6", "#F97316", "#8B5CF6")
-        var lastLetter = ""
-        var shown = 0
+        val letter = name.firstOrNull()?.uppercase() ?: "#"
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(7), dp(14), dp(7))
+            foreground = ripple()
+            setOnClickListener {
+                if (clickAllowed()) makeCall(number)
+            }
+            setOnLongClickListener {
+                showDetail(name, number)
+                true
+            }
+        }
+        row.addView(TextView(this).apply {
+            text = letter; textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor(colors[Math.abs(name.hashCode()) % colors.size]))
+                cornerRadius = dp(10).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply {
+                rightMargin = dp(14)
+            }
+        })
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        texts.addView(TextView(this).apply {
+            text = name; textSize = 18f; setTextColor(Color.WHITE)
+        })
+        texts.addView(TextView(this).apply {
+            text = number; textSize = 14f
+            setTextColor(Color.parseColor("#9AA09A"))
+        })
+        row.addView(texts)
+        row.addView(callIcon(number))
+        return row
+    }
+
+    private fun showContacts(query: String) {
         val snapshot = synchronized(allContacts) { allContacts.toList() }
+        filteredContacts = if (query.isBlank()) snapshot
+        else snapshot.filter {
+            it.first.contains(query, true) || it.second.contains(query)
+        }
+        contactsBox.removeAllViews()
+        contactsRendered = 0
+        lastLetterRendered = ""
         if (snapshot.isEmpty()) {
             contactsBox.addView(TextView(this).apply {
                 text = "Contacts load ho rahe hain..."
@@ -691,49 +751,26 @@ class MainActivity : AppCompatActivity() {
             })
             return
         }
-        for ((name, number) in snapshot) {
-            if (shown >= contactsLimit) break
-            if (query.isNotBlank() &&
-                !name.contains(query, true) && !number.contains(query)) continue
+        appendContacts()
+    }
+
+    private fun appendContacts() {
+        if (!::contactsBox.isInitialized) return
+        var added = 0
+        while (contactsRendered < filteredContacts.size && added < 40) {
+            val (name, number) = filteredContacts[contactsRendered]
             val letter = name.firstOrNull()?.uppercase() ?: "#"
-            if (letter != lastLetter) {
-                lastLetter = letter
+            if (letter != lastLetterRendered) {
+                lastLetterRendered = letter
                 contactsBox.addView(TextView(this).apply {
                     text = letter; textSize = 14f
                     setTextColor(Color.parseColor("#9AA09A"))
                     setPadding(dp(20), dp(14), 0, dp(4))
                 })
             }
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(20), dp(7), dp(14), dp(7))
-                foreground = ripple()
-                setOnClickListener {
-                    if (clickAllowed()) makeCall(number)
-                }
-                setOnLongClickListener {
-                    showDetail(name, number)
-                    true
-                }
-            }
-            row.addView(TextView(this).apply {
-                text = letter; textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor(colors[Math.abs(name.hashCode()) % colors.size]))
-                    cornerRadius = dp(10).toFloat()
-                }
-                layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply {
-                    rightMargin = dp(14)
-                }
-            })
-            row.addView(TextView(this).apply {
-                text = name; textSize = 18f; setTextColor(Color.WHITE)
-                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-            })
-            row.addView(callIcon(number))
-            contactsBox.addView(row)
-            shown++
+            contactsBox.addView(contactRow(name, number))
+            contactsRendered++
+            added++
         }
     }
 
@@ -794,35 +831,63 @@ class MainActivity : AppCompatActivity() {
     private fun renderRecents() {
         if (!::recentsBox.isInitialized) return
         recentsBox.removeAllViews()
+        recentsRendered = 0
+        lastDayRendered = ""
         deleteBar.visibility = if (editMode) View.VISIBLE else View.GONE
         deleteBar.text = "Delete (${selectedIds.size})"
 
         val typed = if (::numberInput.isInitialized) numberInput.text.toString() else ""
-        val fmt = SimpleDateFormat("h:mm a", Locale.getDefault())
-        var lastDay = ""
-        var shown = 0
-
-        for (entry in recentEntries) {
-            if (shown >= recentsLimit) break
-            if (typed.isNotBlank()) {
-                val digits = entry.number.filter { it.isDigit() }
-                val nameDigits = t9(entry.name ?: "")
-                if (!digits.contains(typed.filter { it.isDigit() }) &&
-                    !nameDigits.contains(typed)) continue
-            }
-
-            if (typed.isBlank()) {
-                val label = dayLabel(entry.date)
-                if (label != lastDay) {
-                    lastDay = label
-                    recentsBox.addView(TextView(this).apply {
-                        text = label; textSize = 14f
-                        setTextColor(Color.parseColor("#9AA09A"))
-                        setPadding(dp(20), dp(16), 0, dp(4))
-                    })
+        if (typed.isNotBlank() && !editMode) {
+            val digits = typed.filter { it.isDigit() }
+            val snapshot = synchronized(allContacts) { allContacts.toList() }
+            val seen = mutableSetOf<String>()
+            val matches = snapshot.mapNotNull { (name, number) ->
+                val nameDigits = t9(name)
+                val numDigits = number.filter { it.isDigit() }
+                val rank = when {
+                    digits.isNotEmpty() && nameDigits.startsWith(digits) -> 0
+                    digits.isNotEmpty() && nameDigits.contains(digits) -> 1
+                    digits.isNotEmpty() && numDigits.contains(digits) -> 2
+                    else -> return@mapNotNull null
                 }
-            }
+                Triple(rank, name, number)
+            }.sortedWith(compareBy({ it.first }, { it.second.lowercase() }))
 
+            for ((_, name, number) in matches) {
+                val key = number.filter { it.isDigit() }.takeLast(10)
+                if (!seen.add(key)) continue
+                recentsBox.addView(contactRow(name, number))
+            }
+            if (matches.isEmpty()) {
+                recentsBox.addView(TextView(this).apply {
+                    text = "Koi contact nahi mila"
+                    textSize = 16f
+                    setTextColor(Color.parseColor("#9AA09A"))
+                    setPadding(dp(20), dp(20), 0, 0)
+                })
+            }
+            return
+        }
+        appendRecents()
+    }
+
+    private fun appendRecents() {
+        if (!::recentsBox.isInitialized) return
+        if (::numberInput.isInitialized && numberInput.text.isNotBlank() && !editMode) return
+        val fmt = SimpleDateFormat("h:mm a", Locale.getDefault())
+        var added = 0
+        while (recentsRendered < recentEntries.size &&
+            recentsRendered < 500 && added < 40) {
+            val entry = recentEntries[recentsRendered]
+            val label = dayLabel(entry.date)
+            if (label != lastDayRendered) {
+                lastDayRendered = label
+                recentsBox.addView(TextView(this).apply {
+                    text = label; textSize = 14f
+                    setTextColor(Color.parseColor("#9AA09A"))
+                    setPadding(dp(20), dp(16), 0, dp(4))
+                })
+            }
             val missed = entry.type == CallLog.Calls.MISSED_TYPE
             val arrow = when (entry.type) {
                 CallLog.Calls.OUTGOING_TYPE -> "↗ "
@@ -873,13 +938,15 @@ class MainActivity : AppCompatActivity() {
             })
             if (!editMode) row.addView(callIcon(entry.number))
             recentsBox.addView(row)
-            shown++
+            recentsRendered++
+            added++
         }
     }
 
     override fun onResume() {
         super.onResume()
         if (::recentsBox.isInitialized && !showingContacts && !editMode) loadRecents()
+        if (::contactsBox.isInitialized) ensureContacts()
     }
 
     override fun onNewIntent(intent: Intent) {
