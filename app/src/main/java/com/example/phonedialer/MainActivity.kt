@@ -473,8 +473,69 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showDetail(name: String?, number: String, ids: List<Long> = emptyList()) {
+    private fun showDetail(
+        name: String?,
+        number: String,
+        ids: List<Long> = emptyList(),
+        anchor: View? = null
+    ) {
         val dialog = Dialog(this)
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+
+        val location = IntArray(2)
+        anchor?.getLocationOnScreen(location)
+        val anchorY = if (anchor != null) location[1] else screenH / 3
+
+        val optionCount = if (ids.isNotEmpty()) 5 else 4
+        val menuHeight = dp(optionCount * 46 + 16)
+        val previewHeight = dp(68)
+        val menuAbove = anchorY + previewHeight + dp(10) + menuHeight > screenH - dp(40)
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val preview = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#E61C1C1C"))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+            }
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            layoutParams = LinearLayout.LayoutParams(-1, previewHeight).apply {
+                if (menuAbove) topMargin = dp(10) else bottomMargin = dp(10)
+            }
+        }
+        val title = if (name.isNullOrBlank()) number else name
+        preview.addView(TextView(this).apply {
+            text = title.firstOrNull()?.uppercase() ?: "#"
+            textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#2563EB")); shape = GradientDrawable.OVAL
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply {
+                rightMargin = dp(14)
+            }
+        })
+        val previewTexts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        previewTexts.addView(TextView(this).apply {
+            text = title; textSize = 18f; setTextColor(Color.WHITE)
+            setTypeface(null, Typeface.BOLD)
+        })
+        if (!name.isNullOrBlank()) {
+            previewTexts.addView(TextView(this).apply {
+                text = number; textSize = 14f
+                setTextColor(Color.parseColor("#9AA09A"))
+            })
+        }
+        preview.addView(previewTexts)
+
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
@@ -483,54 +544,41 @@ class MainActivity : AppCompatActivity() {
                 setStroke(dp(1), Color.parseColor("#33FFFFFF"))
             }
             setPadding(dp(6), dp(8), dp(6), dp(8))
+            layoutParams = LinearLayout.LayoutParams((screenW * 0.64).toInt(), -2)
         }
 
-        fun option(icon: String, label: String, color: String = "#FFFFFF", onClick: () -> Unit) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(14), dp(11), dp(18), dp(11))
+        fun option(label: String, color: String = "#FFFFFF", onClick: () -> Unit) {
+            box.addView(TextView(this).apply {
+                text = label
+                textSize = 16f
+                setTextColor(Color.parseColor(color))
+                setPadding(dp(18), dp(11), dp(18), dp(11))
                 foreground = ripple()
                 setOnClickListener {
                     dialog.dismiss()
                     onClick()
                 }
-            }
-            row.addView(TextView(this).apply {
-                text = icon
-                textSize = 19f
-                setTextColor(Color.parseColor(color))
-                gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(dp(34), -2).apply {
-                    rightMargin = dp(14)
-                }
             })
-            row.addView(TextView(this).apply {
-                text = label
-                textSize = 16f
-                setTextColor(Color.parseColor(color))
-            })
-            box.addView(row)
         }
 
-        option("⧉", "Copy number") {
+        option("Copy number") {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("number", number))
             Toast.makeText(this, "Number copied", Toast.LENGTH_SHORT).show()
         }
 
-        option("✉", "Send message") {
+        option("Send message") {
             startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$number")))
         }
 
-        option("✎", "Edit before calling") {
+        option("Edit before calling") {
             if (showingContacts) selectTab(false)
             numberInput.text = number
             renderRecents()
             showSheet()
         }
 
-        option("⊘", "Add to Blocklist") {
+        option("Add to Blocklist") {
             try {
                 if (!BlockedNumberContract.canCurrentUserBlockNumbers(this)) {
                     Toast.makeText(
@@ -554,7 +602,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (ids.isNotEmpty()) {
-            option("🗑", "Delete", "#FF6B6B") {
+            option("Delete", "#FF6B6B") {
                 try {
                     contentResolver.delete(
                         CallLog.Calls.CONTENT_URI,
@@ -573,17 +621,34 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        dialog.setContentView(box)
+        if (menuAbove) {
+            container.addView(box)
+            container.addView(preview)
+        } else {
+            container.addView(preview)
+            container.addView(box)
+        }
+
+        dialog.setContentView(container)
         dialog.window?.apply {
             setBackgroundDrawableResource(android.R.color.transparent)
-            setLayout((resources.displayMetrics.widthPixels * 0.64).toInt(), -2)
-            setGravity(Gravity.CENTER)
+            setLayout((screenW * 0.88).toInt(), -2)
+            setGravity(Gravity.TOP or Gravity.START)
             setDimAmount(0.25f)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                attributes = attributes.apply {
+            val yPos = if (menuAbove) {
+                (anchorY - menuHeight - dp(10)).coerceAtLeast(dp(30))
+            } else {
+                anchorY.coerceAtMost(screenH - previewHeight - menuHeight - dp(50))
+            }
+            attributes = attributes.apply {
+                x = dp(16)
+                y = yPos
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     blurBehindRadius = dp(30)
                 }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
             }
         }
         dialog.show()
@@ -769,7 +834,7 @@ class MainActivity : AppCompatActivity() {
                 if (clickAllowed()) makeCall(number)
             }
             setOnLongClickListener {
-                showDetail(name, number)
+                showDetail(name, number, anchor = this)
                 true
             }
         }
@@ -961,7 +1026,7 @@ class MainActivity : AppCompatActivity() {
                     if (!editMode && clickAllowed()) makeCall(entry.number)
                 }
                 setOnLongClickListener {
-                    if (!editMode) showDetail(entry.name, entry.number, entry.ids)
+                    if (!editMode) showDetail(entry.name, entry.number, entry.ids, this)
                     true
                 }
             }
