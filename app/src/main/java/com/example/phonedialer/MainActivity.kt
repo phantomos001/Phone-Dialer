@@ -2,6 +2,7 @@ package com.example.phonedialer
 
 import android.Manifest
 import android.app.AlertDialog
+import android.app.Dialog
 import android.app.role.RoleManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -14,11 +15,14 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.provider.CallLog
 import android.provider.ContactsContract
 import android.telecom.TelecomManager
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -32,7 +36,10 @@ import java.util.*
 
 class MainActivity : AppCompatActivity() {
     private lateinit var numberInput: TextView
-    private lateinit var listBox: LinearLayout
+    private lateinit var recentsBox: LinearLayout
+    private lateinit var contactsBox: LinearLayout
+    private lateinit var recentsScroll: ScrollView
+    private lateinit var contactsScroll: ScrollView
     private lateinit var sheet: LinearLayout
     private lateinit var fab: TextView
     private lateinit var searchBox: EditText
@@ -50,9 +57,32 @@ class MainActivity : AppCompatActivity() {
     private var touchDownX = 0f
     private var touchDownY = 0f
     private var swiping = false
+    private var contactsLoaded = false
+    private var lastSwipeEnd = 0L
     private val selectedIds = mutableSetOf<Long>()
     private val allContacts = mutableListOf<Pair<String, String>>()
+
+    data class Entry(val name: String?, val number: String, val date: Long, val type: Int, val ids: MutableList<Long>)
+    private val recentEntries = mutableListOf<Entry>()
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun pageWidth() = resources.displayMetrics.widthPixels.toFloat()
+    private fun clickAllowed() = System.currentTimeMillis() - lastSwipeEnd > 350
+
+    private fun ripple(): android.graphics.drawable.Drawable? {
+        val tv = TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
+        return ContextCompat.getDrawable(this, tv.resourceId)
+    }
+
+    private fun buzz() {
+        try {
+            val v = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                v.vibrate(VibrationEffect.createOneShot(18, VibrationEffect.DEFAULT_AMPLITUDE))
+            else @Suppress("DEPRECATION") v.vibrate(18)
+        } catch (e: Exception) {}
+    }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         when (ev.action) {
@@ -68,29 +98,42 @@ class MainActivity : AppCompatActivity() {
                     swiping = true
                 }
                 if (swiping) {
-                    val allowed = if (!showingContacts && dx < 0) dx
-                        else if (showingContacts && dx > 0) dx else dx * 0.25f
-                    listBox.translationX = allowed
-                    listBox.alpha = 1f - Math.abs(allowed) / (listBox.width * 1.6f)
+                    val w = pageWidth()
+                    val base = if (showingContacts) -w else 0f
+                    val pos = (base + dx).coerceIn(-w, 0f)
+                    recentsScroll.translationX = pos
+                    contactsScroll.translationX = pos + w
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 val dx = ev.x - touchDownX
                 if (swiping) {
                     swiping = false
+                    lastSwipeEnd = System.currentTimeMillis()
                     if (dx < -dp(80) && !showingContacts) selectTab(true)
                     else if (dx > dp(80) && showingContacts) selectTab(false)
-                    else listBox.animate().translationX(0f).alpha(1f).setDuration(200).start()
+                    else animatePages(showingContacts)
                 }
             }
         }
         return super.dispatchTouchEvent(ev)
     }
 
+    private fun animatePages(contacts: Boolean) {
+        val w = pageWidth()
+        recentsScroll.animate().cancel()
+        contactsScroll.animate().cancel()
+        recentsScroll.animate().translationX(if (contacts) -w else 0f)
+            .setDuration(260).setInterpolator(DecelerateInterpolator()).start()
+        contactsScroll.animate().translationX(if (contacts) 0f else w)
+            .setDuration(260).setInterpolator(DecelerateInterpolator()).start()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
+        window.setBackgroundDrawableResource(android.R.color.black)
 
         val frame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val root = LinearLayout(this).apply {
@@ -100,28 +143,39 @@ class MainActivity : AppCompatActivity() {
 
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.BLACK)
             setPadding(dp(16), dp(10), dp(16), dp(4))
         }
         editBtn = TextView(this).apply {
             text = "Edit"; setTextColor(Color.parseColor("#3B82F6")); textSize = 16f
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            setPadding(dp(4), dp(6), dp(12), dp(6))
+            foreground = ripple()
             setOnClickListener {
                 if (showingContacts) return@setOnClickListener
                 editMode = !editMode
                 selectedIds.clear()
                 text = if (editMode) "Cancel" else "Edit"
                 if (editMode) { fab.visibility = View.GONE; hideSheet() } else showSheet()
-                loadRecents()
+                renderRecents()
             }
         }
         topBar.addView(editBtn)
+        topBar.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        })
         topBar.addView(TextView(this).apply {
             text = "⋮"; setTextColor(Color.parseColor("#3B82F6")); textSize = 22f
-            setOnClickListener { requestDefaultDialer() }
+            setPadding(dp(12), dp(4), dp(4), dp(4))
+            foreground = ripple()
+            setOnClickListener { showMenu() }
         })
         root.addView(topBar)
 
-        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.BLACK)
+        }
         val phoneTab = tabView("Phone", true)
         val contactsTab = tabView("Contacts", false)
         phoneTabText = phoneTab.getChildAt(0) as TextView
@@ -155,20 +209,40 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(searchBox)
 
-        val scroll = ScrollView(this).apply {
+        val pages = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+            setBackgroundColor(Color.BLACK)
         }
-        listBox = LinearLayout(this).apply {
+        recentsScroll = ScrollView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            layoutParams = FrameLayout.LayoutParams(-1, -1)
+        }
+        recentsBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.BLACK)
             setPadding(0, 0, 0, dp(460))
         }
-        scroll.addView(listBox)
-        scroll.setOnScrollChangeListener { _, _, y, _, _ ->
+        recentsScroll.addView(recentsBox)
+        recentsScroll.setOnScrollChangeListener { _, _, y, _, _ ->
             val dy = y - lastScrollY
             lastScrollY = y
             if (!showingContacts && !editMode && dy > 15 && y > 50) hideSheet()
         }
-        root.addView(scroll)
+        pages.addView(recentsScroll)
+
+        contactsScroll = ScrollView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            layoutParams = FrameLayout.LayoutParams(-1, -1)
+            translationX = pageWidth()
+        }
+        contactsBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.BLACK)
+            setPadding(0, 0, 0, dp(110))
+        }
+        contactsScroll.addView(contactsBox)
+        pages.addView(contactsScroll)
+        root.addView(pages)
 
         deleteBar = TextView(this).apply {
             text = "Delete (0)"; textSize = 17f; setTextColor(Color.WHITE)
@@ -244,9 +318,17 @@ class MainActivity : AppCompatActivity() {
                     setPadding(0, dp(7), 0, dp(7))
                     layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                     isClickable = true
-                    setOnClickListener { numberInput.append(k) }
+                    foreground = ripple()
+                    setOnClickListener {
+                        buzz()
+                        numberInput.append(k)
+                        renderRecents()
+                    }
                     setOnLongClickListener {
-                        if (k == "0") numberInput.append("+")
+                        if (k == "0") {
+                            numberInput.append("+")
+                            renderRecents()
+                        }
                         true
                     }
                 }
@@ -269,6 +351,7 @@ class MainActivity : AppCompatActivity() {
         bottom.addView(TextView(this).apply {
             text = "⠿"; textSize = 26f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            foreground = ripple()
             setOnClickListener { selectTab(true) }
         })
         bottom.addView(TextView(this).apply {
@@ -278,16 +361,29 @@ class MainActivity : AppCompatActivity() {
             }
             setPadding(0, dp(12), 0, dp(12))
             layoutParams = LinearLayout.LayoutParams(0, -2, 1.6f)
-            setOnClickListener { makeCall(numberInput.text.toString()) }
+            setOnClickListener {
+                buzz()
+                val typed = numberInput.text.toString()
+                if (typed.isBlank()) {
+                    val last = recentEntries.firstOrNull()
+                    if (last != null) numberInput.text = last.number
+                } else makeCall(typed)
+            }
         })
         bottom.addView(TextView(this).apply {
             text = "⌫"; textSize = 26f; setTextColor(Color.parseColor("#B9BEB9")); gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            foreground = ripple()
             setOnClickListener {
                 val t = numberInput.text.toString()
                 if (t.isNotEmpty()) numberInput.text = t.dropLast(1)
+                renderRecents()
             }
-            setOnLongClickListener { numberInput.text = ""; true }
+            setOnLongClickListener {
+                numberInput.text = ""
+                renderRecents()
+                true
+            }
         })
         sheet.addView(bottom)
         frame.addView(sheet)
@@ -312,17 +408,150 @@ class MainActivity : AppCompatActivity() {
         handleIncomingIntent(intent)
         askPermissions()
         loadRecents()
-        Thread { loadContacts() }.start()
+        Thread {
+            loadContacts()
+            runOnUiThread {
+                contactsLoaded = true
+                showContacts("")
+            }
+        }.start()
+    }
+
+    private fun showMenu() {
+        AlertDialog.Builder(this)
+            .setItems(arrayOf("Set as default phone app", "Clear call history")) { _, which ->
+                if (which == 0) requestDefaultDialer()
+                else {
+                    try {
+                        contentResolver.delete(CallLog.Calls.CONTENT_URI, null, null)
+                        Toast.makeText(this, "History saaf ho gayi", Toast.LENGTH_SHORT).show()
+                        loadRecents()
+                    } catch (e: Exception) {
+                        Toast.makeText(this, "Pehle default phone app banao", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun showDetail(name: String?, number: String, ids: List<Long> = emptyList()) {
+        val dialog = Dialog(this)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#232823"))
+                cornerRadii = floatArrayOf(dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), 0f, 0f, 0f, 0f)
+            }
+            setPadding(dp(24), dp(22), dp(24), dp(28))
+        }
+        box.addView(TextView(this).apply {
+            text = if (name.isNullOrBlank()) number else name
+            textSize = 22f; setTextColor(Color.WHITE)
+            setTypeface(null, Typeface.BOLD)
+        })
+        if (!name.isNullOrBlank()) box.addView(TextView(this).apply {
+            text = number; textSize = 15f
+            setTextColor(Color.parseColor("#9AA09A"))
+            setPadding(0, dp(3), 0, 0)
+        })
+
+        fun action(icon: String, label: String, color: String, onClick: () -> Unit): LinearLayout {
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                foreground = ripple()
+                setOnClickListener { dialog.dismiss(); onClick() }
+            }
+            col.addView(TextView(this).apply {
+                text = icon; textSize = 24f; gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor(color)); shape = GradientDrawable.OVAL
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
+            })
+            col.addView(TextView(this).apply {
+                text = label; textSize = 13f; setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(7), 0, 0)
+            })
+            return col
+        }
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(22), 0, 0)
+        }
+        actions.addView(action("📞", "Call", "#22C55E") { makeCall(number) })
+        actions.addView(action("💬", "Message", "#2563EB") {
+            startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$number")))
+        })
+        actions.addView(action("📋", "Copy", "#2E332E") {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("number", number))
+            Toast.makeText(this, "Number copy ho gaya", Toast.LENGTH_SHORT).show()
+        })
+        box.addView(actions)
+
+        val actions2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(18), 0, 0)
+        }
+        actions2.addView(action("🟢", "WhatsApp", "#128C4B") {
+            try {
+                val digits = number.filter { it.isDigit() }
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits")))
+            } catch (e: Exception) {
+                Toast.makeText(this, "WhatsApp nahi mila", Toast.LENGTH_SHORT).show()
+            }
+        })
+        actions2.addView(action("➕", "Add contact", "#2E332E") {
+            val intent = Intent(Intent.ACTION_INSERT).apply {
+                type = ContactsContract.Contacts.CONTENT_TYPE
+                putExtra(ContactsContract.Intents.Insert.PHONE, number)
+                if (!name.isNullOrBlank())
+                    putExtra(ContactsContract.Intents.Insert.NAME, name)
+            }
+            startActivity(intent)
+        })
+        if (ids.isNotEmpty()) {
+            actions2.addView(action("🗑", "Delete", "#7F1D1D") {
+                try {
+                    contentResolver.delete(
+                        CallLog.Calls.CONTENT_URI,
+                        "_id IN (${ids.joinToString(",")})",
+                        null
+                    )
+                    Toast.makeText(this, "History se hat gaya", Toast.LENGTH_SHORT).show()
+                    loadRecents()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Pehle default phone app banao", Toast.LENGTH_LONG).show()
+                }
+            })
+        }
+        box.addView(actions2)
+
+        dialog.setContentView(box)
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setLayout(-1, -2)
+            setGravity(Gravity.BOTTOM)
+        }
+        dialog.show()
     }
 
     private fun hideSheet() {
         if (sheetHidden || sheetAnimating) return
         sheetHidden = true
         sheetAnimating = true
+        sheet.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         sheet.animate().translationY(sheet.height.toFloat())
             .setDuration(280).setInterpolator(DecelerateInterpolator())
             .withEndAction {
                 sheet.visibility = View.GONE
+                sheet.setLayerType(View.LAYER_TYPE_NONE, null)
                 sheetAnimating = false
                 if (!editMode) fab.visibility = View.VISIBLE
             }.start()
@@ -335,10 +564,14 @@ class MainActivity : AppCompatActivity() {
         fab.visibility = View.GONE
         sheet.animate().cancel()
         sheet.visibility = View.VISIBLE
+        sheet.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         sheet.translationY = sheet.height.toFloat()
         sheet.animate().translationY(0f)
             .setDuration(280).setInterpolator(DecelerateInterpolator())
-            .withEndAction { sheetAnimating = false }.start()
+            .withEndAction {
+                sheet.setLayerType(View.LAYER_TYPE_NONE, null)
+                sheetAnimating = false
+            }.start()
     }
 
     private fun selectTab(contacts: Boolean) {
@@ -351,38 +584,28 @@ class MainActivity : AppCompatActivity() {
         phoneLine.setBackgroundColor(if (contacts) Color.TRANSPARENT else Color.parseColor("#3B82F6"))
         contactsLine.setBackgroundColor(if (contacts) Color.parseColor("#3B82F6") else Color.TRANSPARENT)
         searchBox.visibility = if (contacts) View.VISIBLE else View.GONE
-        listBox.setPadding(0, 0, 0, if (contacts) dp(110) else dp(460))
 
-        if (contacts) hideSheet() else showSheet()
-
-        val w = listBox.width.toFloat()
-        val exitX = if (contacts) -dp(60).toFloat() else dp(60).toFloat() 
-        listBox.animate().cancel()
-        listBox.animate().translationX(exitX).alpha(0f)
-            .setDuration(150).setInterpolator(DecelerateInterpolator())
-            .withEndAction {
-                if (contacts) {
-                    if (allContacts.isEmpty()) {
-                        Thread {
-                            loadContacts()
-                            runOnUiThread { if (showingContacts) showContacts(searchBox.text.toString()) }
-                        }.start()
-                    } else showContacts(searchBox.text.toString())
-                } else loadRecents()
-
-                listBox.translationX = -exitX
-                listBox.alpha = 0f
-                listBox.animate().translationX(0f).alpha(1f)
-                    .setDuration(220).setInterpolator(DecelerateInterpolator()).start()
-            }.start()
+        if (contacts) {
+            hideSheet()
+            if (!contactsLoaded) {
+                contactsLoaded = true
+                showContacts(searchBox.text.toString())
+            }
+        } else {
+            renderRecents()
+            showSheet()
+        }
+        animatePages(contacts)
     }
 
     private fun tabView(name: String, selected: Boolean): LinearLayout {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
+            setBackgroundColor(Color.BLACK)
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             setPadding(0, dp(8), 0, 0)
+            foreground = ripple()
         }
         box.addView(TextView(this).apply {
             text = name; textSize = 17f; gravity = Gravity.CENTER
@@ -423,20 +646,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun callIcon(number: String): TextView {
+        return TextView(this).apply {
+            text = "📞"; textSize = 18f; gravity = Gravity.CENTER
+            setPadding(dp(14), dp(10), dp(6), dp(10))
+            foreground = ripple()
+            setOnClickListener {
+                if (clickAllowed()) makeCall(number)
+            }
+        }
+    }
+
     private fun showContacts(query: String) {
-        listBox.removeAllViews()
+        contactsBox.removeAllViews()
         val colors = listOf("#2563EB", "#F59E0B", "#0EA5E9", "#14B8A6", "#F97316", "#8B5CF6")
         var lastLetter = ""
-        var shown = 0
         val snapshot = synchronized(allContacts) { allContacts.toList() }
         for ((name, number) in snapshot) {
-            if (shown >= 120) break
             if (query.isNotBlank() &&
                 !name.contains(query, true) && !number.contains(query)) continue
             val letter = name.firstOrNull()?.uppercase() ?: "#"
             if (letter != lastLetter) {
                 lastLetter = letter
-                listBox.addView(TextView(this).apply {
+                contactsBox.addView(TextView(this).apply {
                     text = letter; textSize = 14f
                     setTextColor(Color.parseColor("#9AA09A"))
                     setPadding(dp(20), dp(14), 0, dp(4))
@@ -445,21 +677,13 @@ class MainActivity : AppCompatActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(20), dp(7), dp(20), dp(7))
-                setOnClickListener { makeCall(number) }
+                setPadding(dp(20), dp(7), dp(14), dp(7))
+                foreground = ripple()
+                setOnClickListener {
+                    if (clickAllowed()) makeCall(number)
+                }
                 setOnLongClickListener {
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle(name)
-                        .setMessage(number)
-                        .setItems(arrayOf("Call", "Copy number")) { _, which ->
-                            if (which == 0) makeCall(number)
-                            else {
-                                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("number", number))
-                                Toast.makeText(this@MainActivity, "Number copy ho gaya", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                        .show()
+                    showDetail(name, number)
                     true
                 }
             }
@@ -475,46 +699,117 @@ class MainActivity : AppCompatActivity() {
             })
             row.addView(TextView(this).apply {
                 text = name; textSize = 18f; setTextColor(Color.WHITE)
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             })
-            listBox.addView(row)
-            shown++
+            row.addView(callIcon(number))
+            contactsBox.addView(row)
         }
     }
 
+    private fun t9(name: String): String {
+        val map = mapOf(
+            'a' to '2', 'b' to '2', 'c' to '2', 'd' to '3', 'e' to '3', 'f' to '3',
+            'g' to '4', 'h' to '4', 'i' to '4', 'j' to '5', 'k' to '5', 'l' to '5',
+            'm' to '6', 'n' to '6', 'o' to '6', 'p' to '7', 'q' to '7', 'r' to '7',
+            's' to '7', 't' to '8', 'u' to '8', 'v' to '8', 'w' to '9', 'x' to '9',
+            'y' to '9', 'z' to '9'
+        )
+        return name.lowercase().map { map[it] ?: it }.joinToString("")
+    }
+
     private fun loadRecents() {
-        listBox.removeAllViews()
-        deleteBar.visibility = if (editMode) View.VISIBLE else View.GONE
-        deleteBar.text = "Delete (${selectedIds.size})"
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG)
             != PackageManager.PERMISSION_GRANTED) return
-        val fmt = SimpleDateFormat("h:mm a", Locale.getDefault())
         val cursor = contentResolver.query(
             CallLog.Calls.CONTENT_URI,
-            arrayOf(CallLog.Calls.CACHED_NAME, CallLog.Calls.NUMBER, CallLog.Calls.DATE, CallLog.Calls._ID),
+            arrayOf(
+                CallLog.Calls.CACHED_NAME, CallLog.Calls.NUMBER,
+                CallLog.Calls.DATE, CallLog.Calls._ID, CallLog.Calls.TYPE
+            ),
             null, null, CallLog.Calls.DATE + " DESC"
         ) ?: return
 
-        data class Entry(val name: String?, val number: String, val date: Long, val ids: MutableList<Long>)
-        val entries = mutableListOf<Entry>()
+        recentEntries.clear()
         var total = 0
-        while (cursor.moveToNext() && total < 60) {
+        while (cursor.moveToNext() && total < 1000) {
             val name = cursor.getString(0)
             val number = cursor.getString(1) ?: ""
             val date = cursor.getLong(2)
             val id = cursor.getLong(3)
-            val last = entries.lastOrNull()
+            val type = cursor.getInt(4)
+            val last = recentEntries.lastOrNull()
             if (last != null && last.number == number) last.ids.add(id)
-            else entries.add(Entry(name, number, date, mutableListOf(id)))
+            else recentEntries.add(Entry(name, number, date, type, mutableListOf(id)))
             total++
         }
         cursor.close()
+        renderRecents()
+    }
 
-        for (entry in entries.take(30)) {
+    private fun dayLabel(date: Long): String {
+        val cal = Calendar.getInstance()
+        val today = cal.get(Calendar.DAY_OF_YEAR)
+        val year = cal.get(Calendar.YEAR)
+        cal.timeInMillis = date
+        val day = cal.get(Calendar.DAY_OF_YEAR)
+        val y = cal.get(Calendar.YEAR)
+        return when {
+            y == year && day == today -> "Today"
+            y == year && day == today - 1 -> "Yesterday"
+            else -> SimpleDateFormat("d MMMM yyyy", Locale.getDefault()).format(Date(date))
+        }
+    }
+
+    private fun renderRecents() {
+        if (!::recentsBox.isInitialized) return
+        recentsBox.removeAllViews()
+        deleteBar.visibility = if (editMode) View.VISIBLE else View.GONE
+        deleteBar.text = "Delete (${selectedIds.size})"
+
+        val typed = if (::numberInput.isInitialized) numberInput.text.toString() else ""
+        val fmt = SimpleDateFormat("h:mm a", Locale.getDefault())
+        var lastDay = ""
+        var shown = 0
+
+        for (entry in recentEntries) {
+            if (shown >= 500) break
+            if (typed.isNotBlank()) {
+                val digits = entry.number.filter { it.isDigit() }
+                val nameDigits = t9(entry.name ?: "")
+                if (!digits.contains(typed.filter { it.isDigit() }) &&
+                    !nameDigits.contains(typed)) continue
+            }
+
+            if (typed.isBlank()) {
+                val label = dayLabel(entry.date)
+                if (label != lastDay) {
+                    lastDay = label
+                    recentsBox.addView(TextView(this).apply {
+                        text = label; textSize = 14f
+                        setTextColor(Color.parseColor("#9AA09A"))
+                        setPadding(dp(20), dp(16), 0, dp(4))
+                    })
+                }
+            }
+
+            val missed = entry.type == CallLog.Calls.MISSED_TYPE
+            val arrow = when (entry.type) {
+                CallLog.Calls.OUTGOING_TYPE -> "↗ "
+                CallLog.Calls.MISSED_TYPE -> "↙ "
+                else -> "↘ "
+            }
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(20), dp(10), dp(20), dp(10))
-                setOnClickListener { if (!editMode) numberInput.text = entry.number }
+                setPadding(dp(20), dp(10), dp(14), dp(10))
+                foreground = ripple()
+                setOnClickListener {
+                    if (!editMode && clickAllowed()) makeCall(entry.number)
+                }
+                setOnLongClickListener {
+                    if (!editMode) showDetail(entry.name, entry.number, entry.ids)
+                    true
+                }
             }
             if (editMode) {
                 row.addView(CheckBox(this).apply {
@@ -532,24 +827,28 @@ class MainActivity : AppCompatActivity() {
             val title = if (entry.name.isNullOrBlank()) entry.number else entry.name
             texts.addView(TextView(this).apply {
                 text = if (entry.ids.size > 1) "$title (${entry.ids.size})" else title
-                textSize = 18f; setTextColor(Color.WHITE)
+                textSize = 18f
+                setTextColor(if (missed) Color.parseColor("#EF4444") else Color.WHITE)
                 setTypeface(null, Typeface.BOLD)
             })
-            if (!entry.name.isNullOrBlank()) texts.addView(TextView(this).apply {
-                text = entry.number; textSize = 14f; setTextColor(Color.parseColor("#9AA09A"))
+            texts.addView(TextView(this).apply {
+                text = arrow + entry.number
+                textSize = 14f; setTextColor(Color.parseColor("#9AA09A"))
             })
             row.addView(texts)
             row.addView(TextView(this).apply {
                 text = fmt.format(Date(entry.date)); textSize = 14f
                 setTextColor(Color.parseColor("#9AA09A"))
             })
-            listBox.addView(row)
+            if (!editMode) row.addView(callIcon(entry.number))
+            recentsBox.addView(row)
+            shown++
         }
     }
 
     override fun onResume() {
         super.onResume()
-        if (::listBox.isInitialized && !showingContacts && !editMode) loadRecents()
+        if (::recentsBox.isInitialized && !showingContacts && !editMode) loadRecents()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -585,7 +884,8 @@ class MainActivity : AppCompatActivity() {
             Manifest.permission.CALL_PHONE,
             Manifest.permission.READ_CALL_LOG,
             Manifest.permission.WRITE_CALL_LOG,
-            Manifest.permission.READ_CONTACTS
+            Manifest.permission.READ_CONTACTS,
+            Manifest.permission.VIBRATE
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             perms.add(Manifest.permission.ANSWER_PHONE_CALLS)
