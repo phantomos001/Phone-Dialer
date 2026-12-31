@@ -12,7 +12,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.CallLog
+import android.provider.ContactsContract
 import android.telecom.TelecomManager
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.widget.*
@@ -24,7 +27,16 @@ import java.util.*
 
 class MainActivity : AppCompatActivity() {
     private lateinit var numberInput: TextView
-    private lateinit var recentList: LinearLayout
+    private lateinit var listBox: LinearLayout
+    private lateinit var sheet: LinearLayout
+    private lateinit var fab: TextView
+    private lateinit var searchBox: EditText
+    private lateinit var phoneTabText: TextView
+    private lateinit var contactsTabText: TextView
+    private lateinit var phoneLine: View
+    private lateinit var contactsLine: View
+    private var showingContacts = false
+    private val allContacts = mutableListOf<Pair<String, String>>()
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,6 +44,7 @@ class MainActivity : AppCompatActivity() {
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
 
+        val frame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
@@ -52,18 +65,47 @@ class MainActivity : AppCompatActivity() {
         root.addView(topBar)
 
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tabs.addView(tabView("Phone", true))
-        tabs.addView(tabView("Contacts", false))
+        val phoneTab = tabView("Phone", true)
+        val contactsTab = tabView("Contacts", false)
+        phoneTabText = phoneTab.getChildAt(0) as TextView
+        phoneLine = phoneTab.getChildAt(1)
+        contactsTabText = contactsTab.getChildAt(0) as TextView
+        contactsLine = contactsTab.getChildAt(1)
+        phoneTab.setOnClickListener { selectTab(false) }
+        contactsTab.setOnClickListener { selectTab(true) }
+        tabs.addView(phoneTab)
+        tabs.addView(contactsTab)
         root.addView(tabs)
+
+        searchBox = EditText(this).apply {
+            hint = "Search contacts"
+            setHintTextColor(Color.parseColor("#9AA09A"))
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#2E332E")); cornerRadius = dp(14).toFloat()
+            }
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(dp(16), dp(10), dp(16), dp(4))
+            }
+            visibility = View.GONE
+            addTextChangedListener(object : TextWatcher {
+                override fun afterTextChanged(s: Editable?) { showContacts(s.toString()) }
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            })
+        }
+        root.addView(searchBox)
 
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
         }
-        recentList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(recentList)
+        listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(listBox)
         root.addView(scroll)
 
-        val sheet = LinearLayout(this).apply {
+        sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#2E332E"))
@@ -71,7 +113,6 @@ class MainActivity : AppCompatActivity() {
             }
             setPadding(dp(24), dp(10), dp(24), dp(18))
         }
-
         sheet.addView(View(this).apply {
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#5A605A")); cornerRadius = dp(2).toFloat()
@@ -80,7 +121,6 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(6)
             }
         })
-
         numberInput = TextView(this).apply {
             textSize = 30f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             minHeight = dp(44)
@@ -127,6 +167,7 @@ class MainActivity : AppCompatActivity() {
         bottom.addView(TextView(this).apply {
             text = "⠿"; textSize = 26f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            setOnClickListener { selectTab(true) }
         })
         bottom.addView(TextView(this).apply {
             text = "📞"; textSize = 26f; gravity = Gravity.CENTER
@@ -148,11 +189,39 @@ class MainActivity : AppCompatActivity() {
         })
         sheet.addView(bottom)
         root.addView(sheet)
+        frame.addView(root)
 
-        setContentView(root)
+        fab = TextView(this).apply {
+            text = "⠿"; textSize = 30f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#22C55E")); shape = GradientDrawable.OVAL
+            }
+            layoutParams = FrameLayout.LayoutParams(dp(64), dp(64)).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(28)
+            }
+            visibility = View.GONE
+            setOnClickListener { selectTab(false) }
+        }
+        frame.addView(fab)
+
+        setContentView(frame)
         handleIncomingIntent(intent)
         askPermissions()
         loadRecents()
+    }
+
+    private fun selectTab(contacts: Boolean) {
+        showingContacts = contacts
+        phoneTabText.setTextColor(if (contacts) Color.WHITE else Color.parseColor("#3B82F6"))
+        contactsTabText.setTextColor(if (contacts) Color.parseColor("#3B82F6") else Color.WHITE)
+        phoneLine.setBackgroundColor(if (contacts) Color.TRANSPARENT else Color.parseColor("#3B82F6"))
+        contactsLine.setBackgroundColor(if (contacts) Color.parseColor("#3B82F6") else Color.TRANSPARENT)
+        sheet.visibility = if (contacts) View.GONE else View.VISIBLE
+        fab.visibility = if (contacts) View.VISIBLE else View.GONE
+        searchBox.visibility = if (contacts) View.VISIBLE else View.GONE
+        if (contacts) { loadContacts(); showContacts(searchBox.text.toString()) }
+        else loadRecents()
     }
 
     private fun tabView(name: String, selected: Boolean): LinearLayout {
@@ -176,8 +245,69 @@ class MainActivity : AppCompatActivity() {
         return box
     }
 
+    private fun loadContacts() {
+        allContacts.clear()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS)
+            != PackageManager.PERMISSION_GRANTED) return
+        val cursor = contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            ),
+            null, null,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
+        ) ?: return
+        val seen = mutableSetOf<String>()
+        while (cursor.moveToNext()) {
+            val name = cursor.getString(0) ?: continue
+            val number = cursor.getString(1) ?: continue
+            if (seen.add(name + number)) allContacts.add(name to number)
+        }
+        cursor.close()
+    }
+
+    private fun showContacts(query: String) {
+        listBox.removeAllViews()
+        val colors = listOf("#2563EB", "#F59E0B", "#0EA5E9", "#14B8A6", "#F97316", "#8B5CF6")
+        var lastLetter = ""
+        for ((name, number) in allContacts) {
+            if (query.isNotBlank() &&
+                !name.contains(query, true) && !number.contains(query)) continue
+            val letter = name.firstOrNull()?.uppercase() ?: "#"
+            if (letter != lastLetter) {
+                lastLetter = letter
+                listBox.addView(TextView(this).apply {
+                    text = letter; textSize = 14f
+                    setTextColor(Color.parseColor("#9AA09A"))
+                    setPadding(dp(20), dp(14), 0, dp(4))
+                })
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(20), dp(7), dp(20), dp(7))
+                setOnClickListener { makeCall(number) }
+            }
+            row.addView(TextView(this).apply {
+                text = letter; textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor(colors[Math.abs(name.hashCode()) % colors.size]))
+                    cornerRadius = dp(10).toFloat()
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply {
+                    rightMargin = dp(14)
+                }
+            })
+            row.addView(TextView(this).apply {
+                text = name; textSize = 18f; setTextColor(Color.WHITE)
+            })
+            listBox.addView(row)
+        }
+    }
+
     private fun loadRecents() {
-        recentList.removeAllViews()
+        listBox.removeAllViews()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG)
             != PackageManager.PERMISSION_GRANTED) return
         val fmt = SimpleDateFormat("h:mm a", Locale.getDefault())
@@ -214,13 +344,16 @@ class MainActivity : AppCompatActivity() {
                 text = fmt.format(Date(date)); textSize = 14f
                 setTextColor(Color.parseColor("#9AA09A"))
             })
-            recentList.addView(row)
+            listBox.addView(row)
             count++
         }
         cursor.close()
     }
 
-    override fun onResume() { super.onResume(); if (::recentList.isInitialized) loadRecents() }
+    override fun onResume() {
+        super.onResume()
+        if (::listBox.isInitialized && !showingContacts) loadRecents()
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
