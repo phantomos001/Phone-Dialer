@@ -356,10 +356,10 @@ class MainActivity : AppCompatActivity() {
         if (contacts) hideSheet() else showSheet()
 
         val w = listBox.width.toFloat()
-        val exitX = if (contacts) -w else w
+        val exitX = if (contacts) -dp(60).tofloat() else.tofloat() 
         listBox.animate().cancel()
-        listBox.animate().translationX(exitX).alpha(0.3f)
-            .setDuration(180).setInterpolator(DecelerateInterpolator())
+        listBox.animate().translationX(exitX).alpha(0f)
+            .setDuration(150).setInterpolator(DecelerateInterpolator())
             .withEndAction {
                 if (contacts) {
                     if (allContacts.isEmpty()) {
@@ -371,7 +371,7 @@ class MainActivity : AppCompatActivity() {
                 } else loadRecents()
 
                 listBox.translationX = -exitX
-                listBox.alpha = 0.3f
+                listBox.alpha = 0f
                 listBox.animate().translationX(0f).alpha(1f)
                     .setDuration(220).setInterpolator(DecelerateInterpolator()).start()
             }.start()
