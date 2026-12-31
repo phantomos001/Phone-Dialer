@@ -59,6 +59,8 @@ class MainActivity : AppCompatActivity() {
     private var swiping = false
     private var contactsLoaded = false
     private var lastSwipeEnd = 0L
+    private var recentsLimit = 80
+    private var contactsLimit = 80
     private val selectedIds = mutableSetOf<Long>()
     private val allContacts = mutableListOf<Pair<String, String>>()
 
@@ -202,7 +204,10 @@ class MainActivity : AppCompatActivity() {
             }
             visibility = View.GONE
             addTextChangedListener(object : TextWatcher {
-                override fun afterTextChanged(s: Editable?) { showContacts(s.toString()) }
+                override fun afterTextChanged(s: Editable?) {
+                    contactsLimit = 80
+                    showContacts(s.toString())
+                }
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             })
@@ -227,6 +232,13 @@ class MainActivity : AppCompatActivity() {
             val dy = y - lastScrollY
             lastScrollY = y
             if (!showingContacts && !editMode && dy > 15 && y > 50) hideSheet()
+            val child = recentsScroll.getChildAt(0)
+            if (child != null && y + recentsScroll.height > child.height - dp(600)) {
+                if (recentsLimit < 500) {
+                    recentsLimit += 80
+                    renderRecents()
+                }
+            }
         }
         pages.addView(recentsScroll)
 
@@ -241,6 +253,13 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, dp(110))
         }
         contactsScroll.addView(contactsBox)
+        contactsScroll.setOnScrollChangeListener { _, _, y, _, _ ->
+            val child = contactsScroll.getChildAt(0)
+            if (child != null && y + contactsScroll.height > child.height - dp(600)) {
+                contactsLimit += 80
+                showContacts(searchBox.text.toString())
+            }
+        }
         pages.addView(contactsScroll)
         root.addView(pages)
 
@@ -587,7 +606,7 @@ class MainActivity : AppCompatActivity() {
 
         if (contacts) {
             hideSheet()
-            if (!contactsLoaded) {
+            if (!contactsLoaded || contactsBox.childCount == 0) {
                 contactsLoaded = true
                 showContacts(searchBox.text.toString())
             }
@@ -661,8 +680,19 @@ class MainActivity : AppCompatActivity() {
         contactsBox.removeAllViews()
         val colors = listOf("#2563EB", "#F59E0B", "#0EA5E9", "#14B8A6", "#F97316", "#8B5CF6")
         var lastLetter = ""
+        var shown = 0
         val snapshot = synchronized(allContacts) { allContacts.toList() }
+        if (snapshot.isEmpty()) {
+            contactsBox.addView(TextView(this).apply {
+                text = "Contacts load ho rahe hain..."
+                textSize = 16f
+                setTextColor(Color.parseColor("#9AA09A"))
+                setPadding(dp(20), dp(20), 0, 0)
+            })
+            return
+        }
         for ((name, number) in snapshot) {
+            if (shown >= contactsLimit) break
             if (query.isNotBlank() &&
                 !name.contains(query, true) && !number.contains(query)) continue
             val letter = name.firstOrNull()?.uppercase() ?: "#"
@@ -703,6 +733,7 @@ class MainActivity : AppCompatActivity() {
             })
             row.addView(callIcon(number))
             contactsBox.addView(row)
+            shown++
         }
     }
 
@@ -772,7 +803,7 @@ class MainActivity : AppCompatActivity() {
         var shown = 0
 
         for (entry in recentEntries) {
-            if (shown >= 500) break
+            if (shown >= recentsLimit) break
             if (typed.isNotBlank()) {
                 val digits = entry.number.filter { it.isDigit() }
                 val nameDigits = t9(entry.name ?: "")
