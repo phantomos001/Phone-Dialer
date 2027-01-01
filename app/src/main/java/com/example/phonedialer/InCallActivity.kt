@@ -1,69 +1,55 @@
 package com.example.phonedialer
 
-import android.app.Activity
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.provider.ContactsContract
 import android.telecom.Call
+import android.telecom.CallAudioState
 import android.telecom.VideoProfile
-import android.view.Gravity
-import android.view.View
 import android.view.WindowManager
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
-class InCallActivity : Activity() {
-
-    private lateinit var nameText: TextView
-    private lateinit var numberText: TextView
-    private lateinit var statusText: TextView
-    private lateinit var avatarText: TextView
-    private lateinit var answerRow: LinearLayout
-    private lateinit var hangupRow: LinearLayout
-    private lateinit var buttonsBox: LinearLayout
-    private lateinit var keypadBox: LinearLayout
-    private lateinit var dtmfText: TextView
-    private lateinit var muteCircle: TextView
-    private lateinit var speakerCircle: TextView
-    private lateinit var holdCircle: TextView
-
-    private var muted = false
-    private var speakerOn = false
-    private var finished = false
-    private val openedAt = System.currentTimeMillis()
-
-    private val handler = Handler(Looper.getMainLooper())
-    private val ticker = object : Runnable {
-        override fun run() {
-            updateUi()
-            handler.postDelayed(this, 1000)
-        }
-    }
-    private val listener: () -> Unit = {
-        runOnUiThread { updateUi() }
-    }
-
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+class InCallActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setShowWhenLocked(true)
+        setTurnScreenOn(true)
         window.addFlags(
             WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
                 WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
                 WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
         )
-        window.statusBarColor = Color.BLACK
-        window.navigationBarColor = Color.BLACK
-        buildUi()
         handleAction(intent)
+        setContent { CallScreen { finish() } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -72,400 +58,683 @@ class InCallActivity : Activity() {
         handleAction(intent)
     }
 
-    override fun onResume() {
-        super.onResume()
-        CallState.addListener(listener)
-        handler.post(ticker)
-        updateUi()
-    }
-
-    override fun onPause() {
-        super.onPause()
-        CallState.removeListener(listener)
-        handler.removeCallbacks(ticker)
-    }
-
     private fun handleAction(intent: Intent?) {
         when (intent?.action) {
             MyInCallService.ACTION_ANSWER -> answerCall()
             MyInCallService.ACTION_DECLINE -> declineCall()
-            MyInCallService.ACTION_HANGUP -> hangupCall()
+            MyInCallService.ACTION_HANGUP -> hangUpCall()
         }
     }
-        private fun buildUi() {
-        val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK)
-        }
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(24), dp(56), dp(24), dp(36))
-            layoutParams = FrameLayout.LayoutParams(-1, -1)
-        }
 
-        avatarText = TextView(this).apply {
-            text = "#"
-            textSize = 40f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#2563EB"))
-                shape = GradientDrawable.OVAL
+    companion object {
+        fun answerCall() {
+            try {
+                CallState.call?.answer(VideoProfile.STATE_AUDIO_ONLY)
+            } catch (e: Exception) {
             }
-            layoutParams = LinearLayout.LayoutParams(dp(96), dp(96))
         }
-        column.addView(avatarText)
 
-        nameText = TextView(this).apply {
-            text = "Unknown"
-            textSize = 30f
-            setTextColor(Color.WHITE)
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(18), 0, 0)
-        }
-        column.addView(nameText)
-
-        numberText = TextView(this).apply {
-            text = ""
-            textSize = 16f
-            setTextColor(Color.parseColor("#9AA09A"))
-            gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, 0)
-        }
-        column.addView(numberText)
-
-        statusText = TextView(this).apply {
-            text = ""
-            textSize = 16f
-            setTextColor(Color.parseColor("#9AA09A"))
-            gravity = Gravity.CENTER
-            setPadding(0, dp(6), 0, 0)
-        }
-        column.addView(statusText)
-
-        column.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(1, 0, 1f)
-        })
-
-        buttonsBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        val row1 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        val mute = roundButton("🎙", "Mute") { toggleMute() }
-        muteCircle = mute.getChildAt(0) as TextView
-        row1.addView(mute)
-        row1.addView(roundButton("⌨", "Keypad") {
-            keypadBox.visibility = View.VISIBLE
-            buttonsBox.visibility = View.GONE
-        })
-        val speaker = roundButton("🔊", "Speaker") { toggleSpeaker() }
-        speakerCircle = speaker.getChildAt(0) as TextView
-        row1.addView(speaker)
-        buttonsBox.addView(row1)
-
-        val row2 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(18), 0, 0)
-        }
-        val hold = roundButton("⏸", "Hold") { toggleHold() }
-        holdCircle = hold.getChildAt(0) as TextView
-        row2.addView(hold)
-        row2.addView(roundButton("🎧", "Bluetooth") { toggleBluetooth() })
-        row2.addView(roundButton("＋", "Add call") {
-            startActivity(Intent(this, MainActivity::class.java))
-        })
-        buttonsBox.addView(row2)
-        column.addView(buttonsBox)
-                answerRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(36), 0, 0)
-            visibility = View.GONE
-        }
-        answerRow.addView(bigButton("📞", "#EF4444") { declineCall() })
-        answerRow.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(72), 1)
-        })
-        answerRow.addView(bigButton("📞", "#22C55E") { answerCall() })
-        column.addView(answerRow)
-
-        hangupRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(36), 0, 0)
-        }
-        hangupRow.addView(bigButton("📞", "#EF4444") { hangupCall() })
-        column.addView(hangupRow)
-
-        root.addView(column)
-        root.addView(buildKeypad())
-        setContentView(root)
-    }
-
-    private fun roundButton(
-        icon: String,
-        label: String,
-        onClick: () -> Unit
-    ): LinearLayout {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(96), -2)
-            setOnClickListener { onClick() }
-        }
-        box.addView(TextView(this).apply {
-            text = icon
-            textSize = 24f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#2E332E"))
-                shape = GradientDrawable.OVAL
+        fun declineCall() {
+            try {
+                val call = CallState.call
+                if (call?.state == Call.STATE_RINGING) {
+                    call.reject(false, null)
+                } else {
+                    call?.disconnect()
+                }
+            } catch (e: Exception) {
             }
-            layoutParams = LinearLayout.LayoutParams(dp(64), dp(64))
-        })
-        box.addView(TextView(this).apply {
-            text = label
-            textSize = 13f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(6), 0, 0)
-        })
-        return box
-    }
+        }
 
-    private fun bigButton(
-        icon: String,
-        color: String,
-        onClick: () -> Unit
-    ): TextView {
-        return TextView(this).apply {
-            text = icon
-            textSize = 28f
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor(color))
-                shape = GradientDrawable.OVAL
+        fun hangUpCall() {
+            try {
+                CallState.call?.disconnect()
+            } catch (e: Exception) {
             }
-            layoutParams = LinearLayout.LayoutParams(dp(72), dp(72))
-            setOnClickListener { onClick() }
         }
     }
+}
+enum class CallIcon {
+    MIC, MIC_OFF, SPEAKER, BLUETOOTH, EARPIECE,
+    VIDEO, KEYPAD, HOLD, PERSON, PLUS, PHONE, PHONE_DOWN
+}
 
-    private fun setCircleColor(circle: TextView, on: Boolean) {
-        circle.background = GradientDrawable().apply {
-            setColor(
-                Color.parseColor(if (on) "#FFFFFF" else "#2E332E")
+@Composable
+fun DrawIcon(icon: CallIcon, color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(30.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.07f, cap = StrokeCap.Round)
+        when (icon) {
+            CallIcon.MIC, CallIcon.MIC_OFF -> {
+                drawRoundRect(
+                    color,
+                    topLeft = Offset(w * 0.38f, h * 0.08f),
+                    size = Size(w * 0.24f, h * 0.46f),
+                    cornerRadius = CornerRadius(w * 0.12f, w * 0.12f)
+                )
+                drawArc(
+                    color, 0f, 180f, false,
+                    topLeft = Offset(w * 0.24f, h * 0.28f),
+                    size = Size(w * 0.52f, h * 0.44f),
+                    style = stroke
+                )
+                drawLine(
+                    color, Offset(w * 0.5f, h * 0.72f),
+                    Offset(w * 0.5f, h * 0.9f), w * 0.07f, StrokeCap.Round
+                )
+                if (icon == CallIcon.MIC_OFF) {
+                    drawLine(
+                        color, Offset(w * 0.14f, h * 0.86f),
+                        Offset(w * 0.86f, h * 0.14f), w * 0.08f, StrokeCap.Round
+                    )
+                }
+            }
+            CallIcon.SPEAKER -> {
+                val path = Path().apply {
+                    moveTo(w * 0.12f, h * 0.4f)
+                    lineTo(w * 0.32f, h * 0.4f)
+                    lineTo(w * 0.58f, h * 0.18f)
+                    lineTo(w * 0.58f, h * 0.82f)
+                    lineTo(w * 0.32f, h * 0.6f)
+                    lineTo(w * 0.12f, h * 0.6f)
+                    close()
+                }
+                drawPath(path, color)
+                drawArc(
+                    color, -55f, 110f, false,
+                    topLeft = Offset(w * 0.52f, h * 0.3f),
+                    size = Size(w * 0.4f, h * 0.4f), style = stroke
+                )
+                drawArc(
+                    color, -55f, 110f, false,
+                    topLeft = Offset(w * 0.62f, h * 0.18f),
+                    size = Size(w * 0.52f, h * 0.64f), style = stroke
+                )
+            }
+            CallIcon.BLUETOOTH -> {
+                val pts = listOf(
+                    Offset(w * 0.34f, h * 0.28f), Offset(w * 0.68f, h * 0.62f),
+                    Offset(w * 0.5f, h * 0.78f), Offset(w * 0.5f, h * 0.12f),
+                    Offset(w * 0.68f, h * 0.28f), Offset(w * 0.34f, h * 0.62f)
+                )
+                for (i in 0 until pts.size - 1) {
+                    drawLine(color, pts[i], pts[i + 1], w * 0.07f, StrokeCap.Round)
+                }
+            }
+            CallIcon.EARPIECE -> {
+                drawRoundRect(
+                    color,
+                    topLeft = Offset(w * 0.2f, h * 0.38f),
+                    size = Size(w * 0.6f, h * 0.24f),
+                    cornerRadius = CornerRadius(w * 0.12f, w * 0.12f),
+                    style = stroke
+                )
+                drawCircle(color, w * 0.045f, Offset(w * 0.38f, h * 0.5f))
+                drawCircle(color, w * 0.045f, Offset(w * 0.5f, h * 0.5f))
+                drawCircle(color, w * 0.045f, Offset(w * 0.62f, h * 0.5f))
+            }
+            CallIcon.VIDEO -> {
+                drawRoundRect(
+                    color,
+                    topLeft = Offset(w * 0.08f, h * 0.28f),
+                    size = Size(w * 0.56f, h * 0.44f),
+                    cornerRadius = CornerRadius(w * 0.1f, w * 0.1f)
+                )
+                val path = Path().apply {
+                    moveTo(w * 0.68f, h * 0.44f)
+                    lineTo(w * 0.94f, h * 0.28f)
+                    lineTo(w * 0.94f, h * 0.72f)
+                    lineTo(w * 0.68f, h * 0.56f)
+                    close()
+                }
+                drawPath(path, color)
+            }
+            CallIcon.KEYPAD -> {
+                for (row in 0..2) {
+                    for (col in 0..2) {
+                        drawCircle(
+                            color, w * 0.07f,
+                            Offset(w * (0.26f + col * 0.24f), h * (0.26f + row * 0.24f))
+                        )
+                    }
+                }
+            }
+            CallIcon.HOLD -> {
+                drawRoundRect(
+                    color,
+                    topLeft = Offset(w * 0.3f, h * 0.2f),
+                    size = Size(w * 0.13f, h * 0.6f),
+                    cornerRadius = CornerRadius(w * 0.06f, w * 0.06f)
+                )
+                drawRoundRect(
+                    color,
+                    topLeft = Offset(w * 0.57f, h * 0.2f),
+                    size = Size(w * 0.13f, h * 0.6f),
+                    cornerRadius = CornerRadius(w * 0.06f, w * 0.06f)
+                )
+            }
+            CallIcon.PERSON -> {
+                drawCircle(
+                    color, w * 0.17f, Offset(w * 0.5f, h * 0.34f), style = stroke
+                )
+                drawArc(
+                    color, 180f, 180f, false,
+                    topLeft = Offset(w * 0.2f, h * 0.52f),
+                    size = Size(w * 0.6f, h * 0.56f), style = stroke
+                )
+            }
+            CallIcon.PLUS -> {
+                drawLine(
+                    color, Offset(w * 0.5f, h * 0.2f),
+                    Offset(w * 0.5f, h * 0.8f), w * 0.08f, StrokeCap.Round
+                )
+                drawLine(
+                    color, Offset(w * 0.2f, h * 0.5f),
+                    Offset(w * 0.8f, h * 0.5f), w * 0.08f, StrokeCap.Round
+                )
+            }
+            CallIcon.PHONE, CallIcon.PHONE_DOWN -> {
+                val path = Path().apply {
+                    moveTo(w * 0.22f, h * 0.14f)
+                    cubicTo(w * 0.14f, h * 0.3f, w * 0.24f, h * 0.52f, w * 0.42f, h * 0.66f)
+                    cubicTo(w * 0.58f, h * 0.79f, w * 0.74f, h * 0.86f, w * 0.86f, h * 0.78f)
+                    lineTo(w * 0.9f, h * 0.64f)
+                    lineTo(w * 0.72f, h * 0.54f)
+                    lineTo(w * 0.62f, h * 0.62f)
+                    cubicTo(w * 0.5f, h * 0.52f, w * 0.44f, h * 0.42f, w * 0.4f, h * 0.3f)
+                    lineTo(w * 0.48f, h * 0.2f)
+                    lineTo(w * 0.36f, h * 0.1f)
+                    close()
+                }
+                if (icon == CallIcon.PHONE) {
+                    drawPath(path, color)
+                } else {
+                    val down = Path().apply {
+                        moveTo(w * 0.1f, h * 0.42f)
+                        cubicTo(w * 0.3f, h * 0.68f, w * 0.7f, h * 0.68f, w * 0.9f, h * 0.42f)
+                        lineTo(w * 0.78f, h * 0.34f)
+                        cubicTo(w * 0.62f, h * 0.5f, w * 0.38f, h * 0.5f, w * 0.22f, h * 0.34f)
+                        close()
+                    }
+                    drawPath(down, color)
+                }
+            }
+        }
+    }
+}
+@Composable
+fun GlassButton(
+    icon: CallIcon,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .clip(CircleShape)
+                .background(
+                    if (active) Color.White
+                    else Color.White.copy(alpha = 0.14f)
+                )
+                .clickable { onClick() },
+            contentAlignment = Alignment.Center
+        ) {
+            DrawIcon(
+                icon,
+                if (active) Color.Black else Color.White
             )
-            shape = GradientDrawable.OVAL
         }
-        circle.setTextColor(if (on) Color.BLACK else Color.WHITE)
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = Color.White, fontSize = 13.sp)
     }
-        private fun buildKeypad(): LinearLayout {
-        keypadBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#1C1F1C"))
-            setPadding(dp(32), dp(20), dp(32), dp(28))
-            layoutParams = FrameLayout.LayoutParams(-1, -2).apply {
-                gravity = Gravity.BOTTOM
-            }
-            visibility = View.GONE
-        }
-        dtmfText = TextView(this).apply {
-            text = ""
-            textSize = 26f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            minHeight = dp(40)
-        }
-        keypadBox.addView(dtmfText)
+}
 
-        val keys = listOf(
-            "1", "2", "3",
-            "4", "5", "6",
-            "7", "8", "9",
-            "*", "0", "#"
-        )
-        for (rowKeys in keys.chunked(3)) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
+@Composable
+fun BigRoundButton(
+    icon: CallIcon,
+    label: String,
+    background: Color,
+    onClick: () -> Unit
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier
+                .size(76.dp)
+                .clip(CircleShape)
+                .background(background)
+                .clickable { onClick() },
+            contentAlignment = Alignment.Center
+        ) {
+            DrawIcon(icon, Color.White, Modifier.size(36.dp))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = Color.White, fontSize = 14.sp)
+    }
+}
+
+fun formatTime(millis: Long): String {
+    val total = (millis / 1000).coerceAtLeast(0)
+    val m = total / 60
+    val s = total % 60
+    return String.format("%02d:%02d", m, s)
+}
+@Composable
+fun CallScreen(onFinish: () -> Unit) {
+    val context = LocalContext.current
+    var tick by remember { mutableStateOf(0) }
+    var muted by remember { mutableStateOf(false) }
+    var showKeypad by remember { mutableStateOf(false) }
+    var dtmfText by remember { mutableStateOf("") }
+
+    DisposableEffect(Unit) {
+        val listener: () -> Unit = { tick++ }
+        CallState.addListener(listener)
+        onDispose { CallState.removeListener(listener) }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(500)
+            tick++
+        }
+    }
+
+    val call = CallState.call
+    val state = CallState.state()
+    val number = CallState.number()
+
+    LaunchedEffect(state, call) {
+        if (call == null || state == Call.STATE_DISCONNECTED) {
+            delay(600)
+            onFinish()
+        }
+    }
+
+    val name = remember(number) {
+        var found = ""
+        if (number.isNotBlank()) {
+            try {
+                val uri = Uri.withAppendedPath(
+                    ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+                    Uri.encode(number)
+                )
+                val cursor = context.contentResolver.query(
+                    uri,
+                    arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME),
+                    null, null, null
+                )
+                if (cursor != null && cursor.moveToFirst()) {
+                    found = cursor.getString(0) ?: ""
+                }
+                cursor?.close()
+            } catch (e: Exception) {
             }
-            for (k in rowKeys) {
-                row.addView(TextView(this).apply {
-                    text = k
-                    textSize = 30f
-                    setTextColor(Color.WHITE)
-                    gravity = Gravity.CENTER
-                    setPadding(0, dp(12), 0, dp(12))
-                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                    setOnClickListener {
-                        dtmfText.append(k)
-                        try {
-                            CallState.call?.playDtmfTone(k[0])
-                            handler.postDelayed({
+        }
+        found
+    }
+
+    val ringing = state == Call.STATE_RINGING
+    val onHold = state == Call.STATE_HOLDING
+    val route = CallState.service?.audioRoute()
+        ?: CallAudioState.ROUTE_EARPIECE
+    val bluetoothReady = CallState.service?.bluetoothAvailable() == true
+
+    val status = when (state) {
+        Call.STATE_RINGING -> "Incoming call"
+        Call.STATE_DIALING, Call.STATE_CONNECTING -> "Calling..."
+        Call.STATE_HOLDING -> "On hold"
+        Call.STATE_ACTIVE -> {
+            val connect = CallState.connectTime()
+            if (connect > 0L) {
+                formatTime(System.currentTimeMillis() - connect)
+            } else {
+                "Connected"
+            }
+        }
+        Call.STATE_DISCONNECTING -> "Ending..."
+        else -> ""
+    }
+
+    val initials = name.ifBlank { number }
+        .split(" ")
+        .filter { it.isNotBlank() }
+        .take(2)
+        .joinToString("") { it.first().uppercase() }
+        .ifBlank { "?" }
+            Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF0A1B33),
+                        Color(0xFF081426),
+                        Color(0xFF06222B),
+                        Color(0xFF04101C)
+                    )
+                )
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 28.dp, vertical = 36.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.1f))
+                    .padding(horizontal = 18.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    if (ringing) "Incoming Call" else "Phone",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            Spacer(Modifier.height(34.dp))
+
+            Box(contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .size(168.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.05f))
+                )
+                Box(
+                    Modifier
+                        .size(138.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                )
+                Box(
+                    modifier = Modifier
+                        .size(112.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF2A3B52)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        initials,
+                        color = Color.White,
+                        fontSize = 40.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
+
+            Text(
+                name.ifBlank { number.ifBlank { "Unknown" } },
+                color = Color.White,
+                fontSize = 34.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            if (name.isNotBlank() && number.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Mobile  •  $number",
+                    color = Color.White.copy(alpha = 0.65f),
+                    fontSize = 16.sp
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                status,
+                color = Color.White.copy(alpha = 0.75f),
+                fontSize = 16.sp
+            )
+
+            Spacer(Modifier.weight(1f))
+
+            if (showKeypad && !ringing) {
+                if (dtmfText.isNotBlank()) {
+                    Text(dtmfText, color = Color.White, fontSize = 22.sp)
+                    Spacer(Modifier.height(10.dp))
+                }
+                val keys = listOf(
+                    "1", "2", "3", "4", "5", "6",
+                    "7", "8", "9", "*", "0", "#"
+                )
+                keys.chunked(3).forEach { row ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(22.dp)
+                    ) {
+                        row.forEach { key ->
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.12f))
+                                    .clickable {
+                                        dtmfText += key
+                                        try {
+                                            call?.playDtmfTone(key[0])
+                                            call?.stopDtmfTone()
+                                        } catch (e: Exception) {
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(key, color = Color.White, fontSize = 24.sp)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+                        if (ringing) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .clickable {
+                                InCallActivity.declineCall()
+                            }
+                            .padding(horizontal = 22.dp, vertical = 12.dp)
+                    ) {
+                        Text("Remind Me", color = Color.White, fontSize = 15.sp)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .clickable {
                                 try {
-                                    CallState.call?.stopDtmfTone()
+                                    val sms = Intent(
+                                        Intent.ACTION_SENDTO,
+                                        Uri.parse("sms:$number")
+                                    )
+                                    context.startActivity(sms)
                                 } catch (e: Exception) {
                                 }
-                            }, 180)
+                                InCallActivity.declineCall()
+                            }
+                            .padding(horizontal = 22.dp, vertical = 12.dp)
+                    ) {
+                        Text("Message", color = Color.White, fontSize = 15.sp)
+                    }
+                }
+
+                Spacer(Modifier.height(42.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    BigRoundButton(
+                        CallIcon.PHONE_DOWN, "Decline",
+                        Color(0xFFFF3B30)
+                    ) { InCallActivity.declineCall() }
+
+                    BigRoundButton(
+                        CallIcon.PHONE, "Answer",
+                        Color(0xFF34C759)
+                    ) { InCallActivity.answerCall() }
+                }
+            } else if (!showKeypad) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    GlassButton(
+                        if (muted) CallIcon.MIC_OFF else CallIcon.MIC,
+                        "mute", muted
+                    ) {
+                        muted = !muted
+                        CallState.service?.setMutedCall(muted)
+                    }
+
+                    GlassButton(CallIcon.KEYPAD, "keypad", false) {
+                        showKeypad = true
+                    }
+
+                    val audioIcon = when (route) {
+                        CallAudioState.ROUTE_BLUETOOTH -> CallIcon.BLUETOOTH
+                        CallAudioState.ROUTE_SPEAKER -> CallIcon.SPEAKER
+                        else -> CallIcon.EARPIECE
+                    }
+                    val audioLabel = when (route) {
+                        CallAudioState.ROUTE_BLUETOOTH -> "bluetooth"
+                        CallAudioState.ROUTE_SPEAKER -> "speaker"
+                        else -> "audio"
+                    }
+                    GlassButton(
+                        audioIcon, audioLabel,
+                        route != CallAudioState.ROUTE_EARPIECE
+                    ) {
+                        val service = CallState.service
+                        when (route) {
+                            CallAudioState.ROUTE_EARPIECE ->
+                                service?.setSpeakerCall(true)
+                            CallAudioState.ROUTE_SPEAKER -> {
+                                if (bluetoothReady) {
+                                    service?.setBluetoothCall()
+                                } else {
+                                    service?.setSpeakerCall(false)
+                                }
+                            }
+                            else -> service?.setSpeakerCall(false)
+                        }
+                        tick++
+                    }
+                }
+
+                Spacer(Modifier.height(26.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    GlassButton(CallIcon.PLUS, "add call", false) {
+                        try {
+                            val intent = Intent(
+                                context, MainActivity::class.java
+                            ).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
                         } catch (e: Exception) {
                         }
                     }
-                })
+
+                    GlassButton(CallIcon.VIDEO, "video", false) {
+                        try {
+                            val videoCall = call?.videoCall
+                            if (videoCall == null) {
+                                Toast.makeText(
+                                    context,
+                                    "Video call is not supported on this call",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                videoCall.sendSessionModifyRequest(
+                                    VideoProfile(
+                                        VideoProfile.STATE_BIDIRECTIONAL
+                                    )
+                                )
+                                Toast.makeText(
+                                    context,
+                                    "Video request sent",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        } catch (e: Exception) {
+                            Toast.makeText(
+                                context,
+                                "Video call is not supported on this call",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+
+                    GlassButton(
+                        CallIcon.HOLD,
+                        if (onHold) "resume" else "hold",
+                        onHold
+                    ) {
+                        try {
+                            val caps = call?.details?.callCapabilities ?: 0
+                            val canHold =
+                                caps and Call.Details.CAPABILITY_HOLD != 0
+                            if (!canHold && !onHold) {
+                                Toast.makeText(
+                                    context,
+                                    "Hold is not supported on this call",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } else if (onHold) {
+                                call?.unhold()
+                            } else {
+                                call?.hold()
+                            }
+                        } catch (e: Exception) {
+                        }
+                        tick++
+                    }
+                }
+                        }
+                                    if (!ringing) {
+                Spacer(Modifier.height(38.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (showKeypad) {
+                        Text(
+                            "Hide",
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            modifier = Modifier
+                                .clickable { showKeypad = false }
+                                .padding(end = 44.dp)
+                        )
+                    }
+                    BigRoundButton(
+                        CallIcon.PHONE_DOWN, "",
+                        Color(0xFFFF3B30)
+                    ) { InCallActivity.hangUpCall() }
+                    if (showKeypad) {
+                        Spacer(Modifier.width(76.dp))
+                    }
+                }
             }
-            keypadBox.addView(row)
+
+            Spacer(Modifier.height(10.dp))
         }
-        keypadBox.addView(TextView(this).apply {
-            text = "Hide"
-            textSize = 16f
-            setTextColor(Color.parseColor("#3B82F6"))
-            gravity = Gravity.CENTER
-            setPadding(0, dp(14), 0, 0)
-            setOnClickListener {
-                keypadBox.visibility = View.GONE
-                buttonsBox.visibility = View.VISIBLE
-            }
-        })
-        return keypadBox
-        }
-            private fun updateUi() {
-        if (finished) return
-        val call = CallState.call
-        if (call == null) {
-            if (System.currentTimeMillis() - openedAt < 4000) {
-                statusText.text = "Calling..."
-            } else {
-                statusText.text = "Call ended"
-                finishSoon()
-            }
-            return
-        }
-        val number = CallState.number()
-        val name = contactName(number)
-        nameText.text = name.ifBlank { number.ifBlank { "Unknown" } }
-        numberText.text = if (name.isNotBlank()) number else ""
-        avatarText.text =
-            nameText.text.firstOrNull()?.uppercase() ?: "#"
-
-        val state = call.state
-        statusText.text = when (state) {
-            Call.STATE_RINGING -> "Incoming call"
-            Call.STATE_DIALING -> "Calling..."
-            Call.STATE_CONNECTING -> "Connecting..."
-            Call.STATE_ACTIVE -> timerText()
-            Call.STATE_HOLDING -> "On hold"
-            Call.STATE_DISCONNECTED -> "Call ended"
-            Call.STATE_DISCONNECTING -> "Ending..."
-            else -> ""
-        }
-        answerRow.visibility =
-            if (state == Call.STATE_RINGING) View.VISIBLE else View.GONE
-        hangupRow.visibility =
-            if (state == Call.STATE_RINGING) View.GONE else View.VISIBLE
-        buttonsBox.visibility =
-            if (state == Call.STATE_RINGING ||
-                keypadBox.visibility == View.VISIBLE
-            ) View.GONE else View.VISIBLE
-        setCircleColor(holdCircle, state == Call.STATE_HOLDING)
-
-        if (state == Call.STATE_DISCONNECTED) finishSoon()
-    }
-
-    private fun timerText(): String {
-        val start = CallState.connectTime()
-        if (start <= 0L) return "00:00"
-        val seconds = ((System.currentTimeMillis() - start) / 1000)
-            .coerceAtLeast(0)
-        val m = seconds / 60
-        val s = seconds % 60
-        return String.format("%02d:%02d", m, s)
-    }
-
-    private fun finishSoon() {
-        if (finished) return
-        finished = true
-        handler.postDelayed({ finish() }, 900)
-    }
-
-    private fun contactName(number: String): String {
-        if (number.isBlank()) return ""
-        return try {
-            val uri = Uri.withAppendedPath(
-                ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
-                Uri.encode(number)
-            )
-            val cursor = contentResolver.query(
-                uri,
-                arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME),
-                null, null, null
-            )
-            var name = ""
-            if (cursor != null && cursor.moveToFirst()) {
-                name = cursor.getString(0) ?: ""
-            }
-            cursor?.close()
-            name
-        } catch (e: Exception) {
-            ""
-        }
-    }
-        private fun answerCall() {
-        try {
-            CallState.call?.answer(VideoProfile.STATE_AUDIO_ONLY)
-        } catch (e: Exception) {
-        }
-        updateUi()
-    }
-
-    private fun declineCall() {
-        try {
-            CallState.call?.reject(false, null)
-        } catch (e: Exception) {
-        }
-        finishSoon()
-    }
-
-    private fun hangupCall() {
-        try {
-            CallState.call?.disconnect()
-        } catch (e: Exception) {
-        }
-        finishSoon()
-    }
-
-    private fun toggleMute() {
-        muted = !muted
-        CallState.service?.setMutedCall(muted)
-        setCircleColor(muteCircle, muted)
-    }
-
-    private fun toggleSpeaker() {
-        speakerOn = !speakerOn
-        CallState.service?.setSpeakerCall(speakerOn)
-        setCircleColor(speakerCircle, speakerOn)
-    }
-
-    private fun toggleBluetooth() {
-        CallState.service?.setBluetoothCall()
-        speakerOn = false
-        setCircleColor(speakerCircle, false)
-        Toast.makeText(
-            this, "Bluetooth audio", Toast.LENGTH_SHORT
-        ).show()
-    }
-
-    private fun toggleHold() {
-        try {
-            val call = CallState.call ?: return
-            if (call.state == Call.STATE_HOLDING) call.unhold()
-            else call.hold()
-        } catch (e: Exception) {
-        }
-        updateUi()
     }
 }
