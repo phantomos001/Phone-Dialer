@@ -1057,22 +1057,21 @@ class InCallActivity : AppCompatActivity() {
         }
     }
 
-    private fun roundButton(color: String, rotate: Float, onClick: () -> Unit): TextView {
+        private fun roundButton(color: String, rotate: Float, onClick: () -> Unit): TextView {
         val btn = TextView(this).apply {
-            text = "☎"; textSize = 27f; setTextColor(Color.WHITE)
+            text = "☎"; textSize = 18f; setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             rotation = rotate
             background = GradientDrawable().apply {
                 setColor(Color.parseColor(color)); shape = GradientDrawable.OVAL
             }
-            layoutParams = LinearLayout.LayoutParams(dp(62), dp(62))
+            layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
             elevation = dp(10).toFloat()
             setOnClickListener { onClick() }
         }
         pressEffect(btn)
         return btn
-    }
-
+        }
     private fun toggleKeypad() {
         keypadOpen = !keypadOpen
         val showing = if (keypadOpen) keypadBox else controlsBox
