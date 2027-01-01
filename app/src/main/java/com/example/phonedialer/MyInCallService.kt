@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.ContactsContract
 import android.telecom.Call
 import android.telecom.CallAudioState
@@ -24,6 +26,8 @@ class MyInCallService : InCallService() {
         const val ACTION_ANSWER = "com.example.phonedialer.ANSWER"
         const val ACTION_DECLINE = "com.example.phonedialer.DECLINE"
         const val ACTION_HANGUP = "com.example.phonedialer.HANGUP"
+        const val ACTION_SPEAKER = "com.example.phonedialer.SPEAKER"
+        const val ACTION_MUTE = "com.example.phonedialer.MUTE"
         const val PREFS = "settings"
         const val KEY_NOTIFICATION = "call_notification"
         const val KEY_BUBBLE = "call_bubble"
@@ -69,6 +73,10 @@ class MyInCallService : InCallService() {
     override fun onCallAudioStateChanged(audioState: CallAudioState?) {
         super.onCallAudioStateChanged(audioState)
         CallState.notifyChanged()
+        val call = CallState.call
+        if (call != null && call.state != Call.STATE_RINGING) {
+            showNotification(call)
+        }
     }
 
     private fun openCallScreen() {
@@ -103,6 +111,35 @@ class MyInCallService : InCallService() {
             method.invoke(builder, true)
         } catch (e: Exception) {
         }
+    }
+
+    fun isMutedCall(): Boolean {
+        return try {
+            callAudioState?.isMuted == true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    fun toggleSpeaker() {
+        val speakerOn = audioRoute() == CallAudioState.ROUTE_SPEAKER
+        setSpeakerCall(!speakerOn)
+        refreshLater()
+    }
+
+    fun toggleMute() {
+        setMutedCall(!isMutedCall())
+        refreshLater()
+    }
+
+    private fun refreshLater() {
+        Handler(Looper.getMainLooper()).postDelayed({
+            val call = CallState.call
+            if (call != null) {
+                showNotification(call)
+            }
+            CallState.notifyChanged()
+        }, 350)
     }
         private fun showNotification(call: Call) {
         try {
@@ -175,6 +212,23 @@ class MyInCallService : InCallService() {
                 }
                 if (connect > 0L) builder.setWhen(connect)
                 promote(builder)
+
+                val speakerOn =
+                    audioRoute() == CallAudioState.ROUTE_SPEAKER
+                builder.addAction(
+                    Notification.Action.Builder(
+                        android.R.drawable.ic_lock_silent_mode_off,
+                        if (speakerOn) "Earpiece" else "Speaker",
+                        broadcastPending(ACTION_SPEAKER, 4)
+                    ).build()
+                )
+                builder.addAction(
+                    Notification.Action.Builder(
+                        android.R.drawable.ic_lock_silent_mode,
+                        if (isMutedCall()) "Unmute" else "Mute",
+                        broadcastPending(ACTION_MUTE, 5)
+                    ).build()
+                )
             }
 
             val manager =
@@ -213,6 +267,16 @@ class MyInCallService : InCallService() {
             )
         }
         return PendingIntent.getActivity(
+            this, code, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun broadcastPending(action: String, code: Int): PendingIntent {
+        val intent = Intent(this, CallActionReceiver::class.java).apply {
+            this.action = action
+        }
+        return PendingIntent.getBroadcast(
             this, code, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
