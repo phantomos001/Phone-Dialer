@@ -1,6 +1,8 @@
 package com.example.phonedialer
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.provider.ContactsContract
@@ -12,6 +14,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -29,7 +32,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -326,6 +331,17 @@ fun formatTime(millis: Long): String {
     val s = total % 60
     return String.format("%02d:%02d", m, s)
 }
+
+fun avatarColor(seed: String): Color {
+    val colors = listOf(
+        Color(0xFF5E5CE6), Color(0xFFBF5AF2), Color(0xFFFF375F),
+        Color(0xFFFF9F0A), Color(0xFF30D158), Color(0xFF64D2FF),
+        Color(0xFF0A84FF), Color(0xFFFF453A), Color(0xFFAC8E68),
+        Color(0xFF8E8E93)
+    )
+    val index = kotlin.math.abs(seed.hashCode()) % colors.size
+    return colors[index]
+}
 @Composable
 fun CallScreen(onFinish: () -> Unit) {
     val context = LocalContext.current
@@ -368,8 +384,9 @@ fun CallScreen(onFinish: () -> Unit) {
         }
     }
 
-    val name = remember(number) {
-        var found = ""
+    val contact = remember(number) {
+        var foundName = ""
+        var foundPhoto: Bitmap? = null
         if (number.isNotBlank()) {
             try {
                 val uri = Uri.withAppendedPath(
@@ -378,18 +395,35 @@ fun CallScreen(onFinish: () -> Unit) {
                 )
                 val cursor = context.contentResolver.query(
                     uri,
-                    arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME),
+                    arrayOf(
+                        ContactsContract.PhoneLookup.DISPLAY_NAME,
+                        ContactsContract.PhoneLookup.PHOTO_URI,
+                        ContactsContract.PhoneLookup.PHOTO_THUMBNAIL_URI
+                    ),
                     null, null, null
                 )
                 if (cursor != null && cursor.moveToFirst()) {
-                    found = cursor.getString(0) ?: ""
+                    foundName = cursor.getString(0) ?: ""
+                    val photoUri = cursor.getString(1)
+                        ?: cursor.getString(2)
+                    if (!photoUri.isNullOrBlank()) {
+                        try {
+                            val stream = context.contentResolver
+                                .openInputStream(Uri.parse(photoUri))
+                            foundPhoto = BitmapFactory.decodeStream(stream)
+                            stream?.close()
+                        } catch (e: Exception) {
+                        }
+                    }
                 }
                 cursor?.close()
             } catch (e: Exception) {
             }
         }
-        found
+        foundName to foundPhoto
     }
+    val name = contact.first
+    val photo = contact.second
 
     val ringing = state == Call.STATE_RINGING
     val onHold = state == Call.STATE_HOLDING
@@ -472,15 +506,26 @@ fun CallScreen(onFinish: () -> Unit) {
                     modifier = Modifier
                         .size(if (showKeypad) 64.dp else 112.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF2A3B52)),
+                        .background(
+                            avatarColor(name.ifBlank { number })
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        initials,
-                        color = Color.White,
-                        fontSize = if (showKeypad) 24.sp else 40.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                    if (photo != null) {
+                        Image(
+                            bitmap = photo.asImageBitmap(),
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Text(
+                            initials,
+                            color = Color.White,
+                            fontSize = if (showKeypad) 24.sp else 40.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
 
