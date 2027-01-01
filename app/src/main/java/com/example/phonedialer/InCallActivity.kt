@@ -1,15 +1,11 @@
 package com.example.phonedialer
 
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.media.AudioDeviceInfo
-import android.media.AudioManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -42,6 +38,7 @@ class InCallActivity : Activity() {
     private var muted = false
     private var speakerOn = false
     private var finished = false
+    private val openedAt = System.currentTimeMillis()
 
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
@@ -340,8 +337,12 @@ class InCallActivity : Activity() {
         if (finished) return
         val call = CallState.call
         if (call == null) {
-            statusText.text = "Call ended"
-            finishSoon()
+            if (System.currentTimeMillis() - openedAt < 4000) {
+                statusText.text = "Calling..."
+            } else {
+                statusText.text = "Call ended"
+                finishSoon()
+            }
             return
         }
         val number = CallState.number()
@@ -367,8 +368,9 @@ class InCallActivity : Activity() {
         hangupRow.visibility =
             if (state == Call.STATE_RINGING) View.GONE else View.VISIBLE
         buttonsBox.visibility =
-            if (keypadBox.visibility == View.VISIBLE) View.GONE
-            else View.VISIBLE
+            if (state == Call.STATE_RINGING ||
+                keypadBox.visibility == View.VISIBLE
+            ) View.GONE else View.VISIBLE
         setCircleColor(holdCircle, state == Call.STATE_HOLDING)
 
         if (state == Call.STATE_DISCONNECTED) finishSoon()
@@ -437,64 +439,24 @@ class InCallActivity : Activity() {
     }
 
     private fun toggleMute() {
-        try {
-            val audio =
-                getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            muted = !muted
-            audio.isMicrophoneMute = muted
-            setCircleColor(muteCircle, muted)
-        } catch (e: Exception) {
-        }
+        muted = !muted
+        CallState.service?.setMutedCall(muted)
+        setCircleColor(muteCircle, muted)
     }
 
     private fun toggleSpeaker() {
-        try {
-            val audio =
-                getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            speakerOn = !speakerOn
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val type = if (speakerOn)
-                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-                else
-                    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
-                val device = audio.availableCommunicationDevices
-                    .firstOrNull { it.type == type }
-                if (device != null) audio.setCommunicationDevice(device)
-            } else {
-                @Suppress("DEPRECATION")
-                audio.isSpeakerphoneOn = speakerOn
-            }
-            setCircleColor(speakerCircle, speakerOn)
-        } catch (e: Exception) {
-        }
+        speakerOn = !speakerOn
+        CallState.service?.setSpeakerCall(speakerOn)
+        setCircleColor(speakerCircle, speakerOn)
     }
 
     private fun toggleBluetooth() {
-        try {
-            val audio =
-                getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val device = audio.availableCommunicationDevices
-                    .firstOrNull {
-                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                            it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
-                    }
-                if (device == null) {
-                    Toast.makeText(
-                        this, "No Bluetooth device connected",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                } else {
-                    audio.setCommunicationDevice(device)
-                    speakerOn = false
-                    setCircleColor(speakerCircle, false)
-                    Toast.makeText(
-                        this, "Bluetooth audio on", Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-        } catch (e: Exception) {
-        }
+        CallState.service?.setBluetoothCall()
+        speakerOn = false
+        setCircleColor(speakerCircle, false)
+        Toast.makeText(
+            this, "Bluetooth audio", Toast.LENGTH_SHORT
+        ).show()
     }
 
     private fun toggleHold() {
