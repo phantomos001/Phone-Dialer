@@ -14,6 +14,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.ContactsContract
 import android.telecom.Call
+import android.telecom.CallAudioState
 import android.telecom.InCallService
 
 class MyInCallService : InCallService() {
@@ -32,6 +33,7 @@ class MyInCallService : InCallService() {
             if (state == Call.STATE_DISCONNECTED ||
                 state == Call.STATE_DISCONNECTING
             ) {
+                cancelNotification()
             } else {
                 showNotification(call)
             }
@@ -107,6 +109,7 @@ class MyInCallService : InCallService() {
                 .setContentText(if (ringing) "Incoming call" else "Ongoing call")
                 .setContentIntent(openPending)
                 .setOngoing(true)
+                .setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_CALL)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .addPerson(person)
@@ -188,10 +191,6 @@ class MyInCallService : InCallService() {
                 .build()
             shortcutManager.pushDynamicShortcut(shortcut)
 
-            val bubbleIntent = PendingIntent.getActivity(
-                this, 10, openIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-            )
             val bubble = Notification.BubbleMetadata.Builder(
                 "ongoing_call"
             )
@@ -243,30 +242,29 @@ class MyInCallService : InCallService() {
             name
         } catch (e: Exception) {
             ""
-                fun setMutedCall(muted: Boolean) {
-        try { setMuted(muted) } catch (e: Exception) {}
+        }
+    }
+        fun setMutedCall(muted: Boolean) {
+        try {
+            setMuted(muted)
+        } catch (e: Exception) {
+        }
     }
 
     fun setSpeakerCall(on: Boolean) {
         try {
             setAudioRoute(
-                if (on) android.telecom.CallAudioState.ROUTE_SPEAKER
-                else android.telecom.CallAudioState.ROUTE_EARPIECE
+                if (on) CallAudioState.ROUTE_SPEAKER
+                else CallAudioState.ROUTE_EARPIECE
             )
-            fun setSpeakerCall(on: Boolean) {
-        try {
-            setAudioRoute(
-                if (on) android.telecom.CallAudioState.ROUTE_SPEAKER
-                else android.telecom.CallAudioState.ROUTE_EARPIECE
-            )
-        } catch (e: Exception) {}
+        } catch (e: Exception) {
+        }
     }
 
     fun setBluetoothCall() {
         try {
-            setAudioRoute(
-                android.telecom.CallAudioState.ROUTE_BLUETOOTH
-            )
-        } catch (e: Exception) {}
-    }
+            setAudioRoute(CallAudioState.ROUTE_BLUETOOTH)
+        } catch (e: Exception) {
         }
+    }
+}
