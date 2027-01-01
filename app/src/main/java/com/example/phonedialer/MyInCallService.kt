@@ -8,6 +8,7 @@ import android.app.Person
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.telecom.Call
@@ -36,9 +37,13 @@ class MyInCallService : InCallService() {
 
     private val notificationId = 1001
     private var observedCall: Call? = null
+    private var callStartTime = 0L
 
     private val callCallback = object : Call.Callback() {
         override fun onStateChanged(call: Call, state: Int) {
+            if (state == Call.STATE_ACTIVE && callStartTime == 0L) {
+                callStartTime = System.currentTimeMillis()
+            }
             if (state == Call.STATE_DISCONNECTED ||
                 state == Call.STATE_DISCONNECTING) {
                 cancelNotification()
@@ -57,6 +62,7 @@ class MyInCallService : InCallService() {
         instance = this
         if (!calls.contains(call)) calls.add(call)
         currentCall = call
+        callStartTime = 0L
         if (observedCall != call) {
             observedCall = call
             call.registerCallback(callCallback)
@@ -107,6 +113,7 @@ class MyInCallService : InCallService() {
                     description = "Ongoing and incoming calls"
                     setSound(null, null)
                     enableVibration(false)
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 }
                 manager.createNotificationChannel(channel)
             }
@@ -149,9 +156,16 @@ class MyInCallService : InCallService() {
                 .setCategory(Notification.CATEGORY_CALL)
                 .setOngoing(true)
                 .setAutoCancel(false)
+                .setOnlyAlertOnce(true)
                 .setContentIntent(openIntent)
                 .setFullScreenIntent(openIntent, true)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
+
+            if (state == Call.STATE_ACTIVE && callStartTime > 0) {
+                builder.setWhen(callStartTime)
+                builder.setUsesChronometer(true)
+                builder.setShowWhen(true)
+            }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val person = Person.Builder()
@@ -205,11 +219,30 @@ class MyInCallService : InCallService() {
                 builder.setBubbleMetadata(bubble)
             }
 
-            manager.notify(notificationId, builder.build())
+            val notification = builder.build()
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    startForeground(
+                        notificationId, notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+                    )
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(
+                        notificationId, notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+                    )
+                } else {
+                    startForeground(notificationId, notification)
+                }
+            } catch (e: Exception) {
+                manager.notify(notificationId, notification)
+            }
         } catch (e: Exception) {}
     }
 
     private fun cancelNotification() {
+        callStartTime = 0L
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (e: Exception) {}
         try {
             val manager =
                 getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
