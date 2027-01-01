@@ -1386,16 +1386,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun makeCall(number: String) {
+        private fun makeCall(number: String) {
         if (number.isBlank()) {
             Toast.makeText(this, "Enter a number first", Toast.LENGTH_SHORT).show()
             return
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE)
             == PackageManager.PERMISSION_GRANTED) {
-            startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(number)}")))
+            try {
+                val telecom = getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+                val uri = Uri.fromParts("tel", number, null)
+                telecom.placeCall(uri, Bundle())
+            } catch (e: Exception) {
+                Toast.makeText(this, "Unable to place call", Toast.LENGTH_SHORT).show()
+            }
         } else askPermissions()
-    }
+        }
 
     override fun onDestroy() {
         super.onDestroy()
