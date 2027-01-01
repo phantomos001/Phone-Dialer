@@ -194,8 +194,11 @@ fun DrawIcon(icon: CallIcon, color: Color, modifier: Modifier = Modifier) {
                 for (row in 0..2) {
                     for (col in 0..2) {
                         drawCircle(
-                            color, w * 0.07f,
-                            Offset(w * (0.26f + col * 0.24f), h * (0.26f + row * 0.24f))
+                            color, w * 0.085f,
+                            Offset(
+                                w * (0.24f + col * 0.26f),
+                                h * (0.24f + row * 0.26f)
+                            )
                         )
                     }
                 }
@@ -507,7 +510,7 @@ fun CallScreen(onFinish: () -> Unit) {
 
             Spacer(Modifier.weight(1f))
 
-                        if (showKeypad && !ringing) {
+            if (showKeypad && !ringing) {
                 Text(
                     dtmfText.ifBlank { " " },
                     color = Color.White,
@@ -565,7 +568,7 @@ fun CallScreen(onFinish: () -> Unit) {
                     }
                     Spacer(Modifier.height(10.dp))
                 }
-                        }
+            }
                         if (ringing) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -742,30 +745,30 @@ fun CallScreen(onFinish: () -> Unit) {
                 }
                         }
                                     if (!ringing) {
-                Spacer(Modifier.height(if (showKeypad) 16.dp else 38.dp))
+                Spacer(Modifier.height(if (showKeypad) 10.dp else 38.dp))
 
                 if (showKeypad) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = 0.14f))
-                            .clickable { showKeypad = false }
-                            .padding(horizontal = 28.dp, vertical = 10.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            "Hide keypad",
-                            color = Color.White,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                        GlassButton(CallIcon.KEYPAD, "hide", true) {
+                            showKeypad = false
+                        }
+                        Spacer(Modifier.width(36.dp))
+                        BigRoundButton(
+                            CallIcon.PHONE_DOWN, "",
+                            Color(0xFFFF3B30)
+                        ) { InCallActivity.hangUpCall() }
+                        Spacer(Modifier.width(108.dp))
                     }
-                    Spacer(Modifier.height(16.dp))
+                } else {
+                    BigRoundButton(
+                        CallIcon.PHONE_DOWN, "",
+                        Color(0xFFFF3B30)
+                    ) { InCallActivity.hangUpCall() }
                 }
-
-                BigRoundButton(
-                    CallIcon.PHONE_DOWN, "",
-                    Color(0xFFFF3B30)
-                ) { InCallActivity.hangUpCall() }
             }
 
             Spacer(Modifier.height(10.dp))
