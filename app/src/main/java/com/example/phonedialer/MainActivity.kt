@@ -40,6 +40,9 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.*
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.view.SoundEffectConstants
 
 class MainActivity : AppCompatActivity() {
     private lateinit var numberInput: TextView
@@ -56,6 +59,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var contactsTabText: TextView
     private lateinit var phoneLine: View
     private lateinit var contactsLine: View
+    private var toneGenerator: ToneGenerator? = null
     private var showingContacts = false
     private var editMode = false
     private var sheetHidden = false
@@ -155,6 +159,7 @@ class MainActivity : AppCompatActivity() {
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
         window.setBackgroundDrawableResource(android.R.color.black)
+        toneGenerator = ToneGenerator(AudioManager.STREAM_DTMF, 80)
 
         val frame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val root = LinearLayout(this).apply {
@@ -353,9 +358,24 @@ class MainActivity : AppCompatActivity() {
                     isClickable = true
                     foreground = ripple()
                     setOnClickListener {
-                        buzz()
-                        numberInput.append(k)
-                        renderRecents()
+    buzz()
+    when (k) {
+        "1" -> toneGenerator?.startTone(ToneGenerator.TONE_DTMF_1, 120)
+        "2" -> toneGenerator?.startTone(ToneGenerator.TONE_DTMF_2, 120)
+        "3" -> toneGenerator?.startTone(ToneGenerator.TONE_DTMF_3, 120)
+        "4" -> toneGenerator?.startTone(ToneGenerator.TONE_DTMF_4, 120)
+        "5" -> toneGenerator?.startTone(ToneGenerator.TONE_DTMF_5, 120)
+        "6" -> toneGenerator?.startTone(ToneGenerator.TONE_DTMF_6, 120)
+        "7" -> toneGenerator?.startTone(ToneGenerator.TONE_DTMF_7, 120)
+        "8" -> toneGenerator?.startTone(ToneGenerator.TONE_DTMF_8, 120)
+        "9" -> toneGenerator?.startTone(ToneGenerator.TONE_DTMF_9, 120)
+        "0" -> toneGenerator?.startTone(ToneGenerator.TONE_DTMF_0, 120)
+        "*" -> toneGenerator?.startTone(ToneGenerator.TONE_DTMF_S, 120)
+        "#" -> toneGenerator?.startTone(ToneGenerator.TONE_DTMF_P, 120)
+    }
+    numberInput.append(k)
+    renderRecents()
+                    }
                     }
                     setOnLongClickListener {
                         if (k == "0") {
@@ -1277,7 +1297,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun makeCall(number: String) {
+        private fun makeCall(number: String) {
         if (number.isBlank()) {
             Toast.makeText(this, "Enter a number first", Toast.LENGTH_SHORT).show()
             return
@@ -1286,5 +1306,11 @@ class MainActivity : AppCompatActivity() {
             == PackageManager.PERMISSION_GRANTED) {
             startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(number)}")))
         } else askPermissions()
+    } // <-- YE BRACKET MISSING HAI, ISE ADD KARO
+
+    override fun onDestroy() {
+        super.onDestroy()
+        toneGenerator?.release()
+        toneGenerator = null
     }
 }
