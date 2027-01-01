@@ -332,6 +332,22 @@ fun formatTime(millis: Long): String {
     return String.format("%02d:%02d", m, s)
 }
 
+@Composable
+fun TimerText(connectTime: Long) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(connectTime) {
+        while (true) {
+            delay(1000)
+            now = System.currentTimeMillis()
+        }
+    }
+    Text(
+        formatTime(now - connectTime),
+        color = Color.White.copy(alpha = 0.75f),
+        fontSize = 16.sp
+    )
+}
+
 fun avatarColor(seed: String): Color {
     val colors = listOf(
         Color(0xFF5E5CE6), Color(0xFFBF5AF2), Color(0xFFFF375F),
@@ -345,38 +361,39 @@ fun avatarColor(seed: String): Color {
 @Composable
 fun CallScreen(onFinish: () -> Unit) {
     val context = LocalContext.current
-    var tick by remember { mutableStateOf(0) }
-    val refresh = tick
+    var state by remember { mutableStateOf(CallState.state()) }
+    var route by remember {
+        mutableStateOf(
+            CallState.service?.audioRoute()
+                ?: CallAudioState.ROUTE_EARPIECE
+        )
+    }
     var muted by remember { mutableStateOf(false) }
     var showKeypad by remember { mutableStateOf(false) }
     var dtmfText by remember { mutableStateOf("") }
     var hadCall by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
-        val listener: () -> Unit = { tick++ }
+        val listener: () -> Unit = {
+            state = CallState.state()
+            route = CallState.service?.audioRoute()
+                ?: CallAudioState.ROUTE_EARPIECE
+        }
         CallState.addListener(listener)
         onDispose { CallState.removeListener(listener) }
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(500)
-            tick++
-        }
-    }
-
     val call = CallState.call
-    val state = CallState.state()
-    val number = CallState.number()
+    val number = remember(state) { CallState.number() }
 
-    LaunchedEffect(state, call) {
-        if (call != null) {
+    LaunchedEffect(state) {
+        if (CallState.call != null) {
             hadCall = true
         }
         if (hadCall && state == Call.STATE_DISCONNECTED) {
             delay(600)
             onFinish()
-        } else if (call == null && !hadCall) {
+        } else if (CallState.call == null && !hadCall) {
             delay(3000)
             if (CallState.call == null) {
                 onFinish()
@@ -427,33 +444,29 @@ fun CallScreen(onFinish: () -> Unit) {
 
     val ringing = state == Call.STATE_RINGING
     val onHold = state == Call.STATE_HOLDING
-    val route = CallState.service?.audioRoute()
-        ?: CallAudioState.ROUTE_EARPIECE
-    val bluetoothReady = CallState.service?.bluetoothAvailable() == true
+    val bluetoothReady = remember(state) {
+        CallState.service?.bluetoothAvailable() == true
+    }
+    val connectTime = remember(state) { CallState.connectTime() }
 
     val status = when (state) {
         Call.STATE_RINGING -> "Incoming call"
         Call.STATE_DIALING, Call.STATE_CONNECTING -> "Calling..."
         Call.STATE_HOLDING -> "On hold"
-        Call.STATE_ACTIVE -> {
-            val connect = CallState.connectTime()
-            if (connect > 0L) {
-                formatTime(System.currentTimeMillis() - connect)
-            } else {
-                "Connected"
-            }
-        }
+        Call.STATE_ACTIVE -> "Connected"
         Call.STATE_DISCONNECTING -> "Ending..."
         else -> ""
     }
 
-    val initials = name.ifBlank { number }
-        .split(" ")
-        .filter { it.isNotBlank() }
-        .take(2)
-        .joinToString("") { it.first().uppercase() }
-        .ifBlank { "?" }
-            Box(
+    val initials = remember(name, number) {
+        name.ifBlank { number }
+            .split(" ")
+            .filter { it.isNotBlank() }
+            .take(2)
+            .joinToString("") { it.first().uppercase() }
+            .ifBlank { "?" }
+    }
+        Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
@@ -547,11 +560,15 @@ fun CallScreen(onFinish: () -> Unit) {
                 )
             }
             Spacer(Modifier.height(6.dp))
-            Text(
-                status,
-                color = Color.White.copy(alpha = 0.75f),
-                fontSize = 16.sp
-            )
+            if (state == Call.STATE_ACTIVE && connectTime > 0L) {
+                TimerText(connectTime)
+            } else {
+                Text(
+                    status,
+                    color = Color.White.copy(alpha = 0.75f),
+                    fontSize = 16.sp
+                )
+            }
 
             Spacer(Modifier.weight(1f))
 
@@ -581,8 +598,9 @@ fun CallScreen(onFinish: () -> Unit) {
                                     .clickable {
                                         dtmfText += key
                                         try {
-                                            call?.playDtmfTone(key[0])
-                                            call?.stopDtmfTone()
+                                            CallState.call
+                                                ?.playDtmfTone(key[0])
+                                            CallState.call?.stopDtmfTone()
                                         } catch (e: Exception) {
                                         }
                                     },
@@ -700,18 +718,24 @@ fun CallScreen(onFinish: () -> Unit) {
                     ) {
                         val service = CallState.service
                         when (route) {
-                            CallAudioState.ROUTE_EARPIECE ->
+                            CallAudioState.ROUTE_EARPIECE -> {
                                 service?.setSpeakerCall(true)
+                                route = CallAudioState.ROUTE_SPEAKER
+                            }
                             CallAudioState.ROUTE_SPEAKER -> {
                                 if (bluetoothReady) {
                                     service?.setBluetoothCall()
+                                    route = CallAudioState.ROUTE_BLUETOOTH
                                 } else {
                                     service?.setSpeakerCall(false)
+                                    route = CallAudioState.ROUTE_EARPIECE
                                 }
                             }
-                            else -> service?.setSpeakerCall(false)
+                            else -> {
+                                service?.setSpeakerCall(false)
+                                route = CallAudioState.ROUTE_EARPIECE
+                            }
                         }
-                        tick++
                     }
                 }
 
@@ -735,7 +759,7 @@ fun CallScreen(onFinish: () -> Unit) {
 
                     GlassButton(CallIcon.VIDEO, "video", false) {
                         try {
-                            val videoCall = call?.videoCall
+                            val videoCall = CallState.call?.videoCall
                             if (videoCall == null) {
                                 Toast.makeText(
                                     context,
@@ -769,7 +793,9 @@ fun CallScreen(onFinish: () -> Unit) {
                         onHold
                     ) {
                         try {
-                            val caps = call?.details?.callCapabilities ?: 0
+                            val current = CallState.call
+                            val caps = current?.details
+                                ?.callCapabilities ?: 0
                             val canHold =
                                 caps and Call.Details.CAPABILITY_HOLD != 0
                             if (!canHold && !onHold) {
@@ -779,13 +805,12 @@ fun CallScreen(onFinish: () -> Unit) {
                                     Toast.LENGTH_SHORT
                                 ).show()
                             } else if (onHold) {
-                                call?.unhold()
+                                current?.unhold()
                             } else {
-                                call?.hold()
+                                current?.hold()
                             }
                         } catch (e: Exception) {
                         }
-                        tick++
                     }
                 }
                         }
