@@ -376,7 +376,6 @@ class MainActivity : AppCompatActivity() {
     numberInput.append(k)
     renderRecents()
                     }
-                    }
                     setOnLongClickListener {
                         if (k == "0") {
                             numberInput.append("+")
