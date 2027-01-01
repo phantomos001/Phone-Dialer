@@ -18,7 +18,7 @@ class MyInCallService : InCallService() {
 
     companion object {
         private const val CHANNEL_ID = "calls_v2"
-        private const val CHANNEL_ONGOING = "calls_ongoing_v2"
+        private const val CHANNEL_ONGOING = "calls_ongoing_v3"
         private const val NOTIFICATION_ID = 1001
         private const val ONGOING_ID = 1002
         const val ACTION_ANSWER = "com.example.phonedialer.ANSWER"
@@ -227,10 +227,12 @@ class MyInCallService : InCallService() {
                 val ongoing = NotificationChannel(
                     CHANNEL_ONGOING,
                     "Ongoing calls",
-                    NotificationManager.IMPORTANCE_LOW
+                    NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
                     description = "Ongoing calls"
                     setShowBadge(false)
+                    setSound(null, null)
+                    enableVibration(false)
                     if (Build.VERSION.SDK_INT >=
                         Build.VERSION_CODES.Q
                     ) {
