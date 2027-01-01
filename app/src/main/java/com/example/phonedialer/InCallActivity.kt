@@ -15,6 +15,7 @@ import android.os.Looper
 import android.provider.ContactsContract
 import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.InCallService
 import android.telecom.VideoProfile
 import android.util.TypedValue
 import android.view.Gravity
@@ -52,7 +53,7 @@ class InCallActivity : AppCompatActivity() {
 
     private var startTime = 0L
     private var keypadOpen = false
-    private var attachedVideoCall: Call.VideoCall? = null
+    private var attachedVideoCall: InCallService.VideoCall? = null
     private val handler = Handler(Looper.getMainLooper())
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -100,7 +101,7 @@ class InCallActivity : AppCompatActivity() {
         }
     }
 
-    private val videoCallback = object : Call.VideoCall.Callback() {
+    private val videoCallback = object : InCallService.VideoCall.Callback() {
         override fun onSessionModifyRequestReceived(videoProfile: VideoProfile) {
             runOnUiThread {
                 val vc = MyInCallService.currentCall?.videoCall ?: return@runOnUiThread
