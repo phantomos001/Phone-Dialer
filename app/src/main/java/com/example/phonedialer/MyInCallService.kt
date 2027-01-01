@@ -21,7 +21,9 @@ class MyInCallService : InCallService() {
 
     companion object {
         private const val CHANNEL_ID = "calls"
+        private const val CHANNEL_ONGOING = "calls_ongoing"
         private const val NOTIFICATION_ID = 1001
+        private const val ONGOING_ID = 1002
         const val ACTION_ANSWER = "com.example.phonedialer.ANSWER"
         const val ACTION_DECLINE = "com.example.phonedialer.DECLINE"
         const val ACTION_HANGUP = "com.example.phonedialer.HANGUP"
@@ -103,7 +105,9 @@ class MyInCallService : InCallService() {
                 .setImportant(true)
                 .build()
 
-            val builder = Notification.Builder(this, CHANNEL_ID)
+            val builder = Notification.Builder(
+                this, if (ringing) CHANNEL_ID else CHANNEL_ONGOING
+            )
                 .setSmallIcon(android.R.drawable.sym_call_outgoing)
                 .setContentTitle(name.ifBlank { "Unknown" })
                 .setContentText(if (ringing) "Incoming call" else "Ongoing call")
@@ -143,7 +147,12 @@ class MyInCallService : InCallService() {
 
             val manager =
                 getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.notify(NOTIFICATION_ID, builder.build())
+            if (ringing) {
+                manager.notify(NOTIFICATION_ID, builder.build())
+            } else {
+                manager.cancel(NOTIFICATION_ID)
+                manager.notify(ONGOING_ID, builder.build())
+            }
         } catch (e: Exception) {
         }
     }
@@ -167,6 +176,7 @@ class MyInCallService : InCallService() {
             val manager =
                 getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.cancel(NOTIFICATION_ID)
+            manager.cancel(ONGOING_ID)
         } catch (e: Exception) {
         }
     }
@@ -208,16 +218,28 @@ class MyInCallService : InCallService() {
         try {
             val manager =
                 getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (manager.getNotificationChannel(CHANNEL_ID) != null) return
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Calls",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Incoming and ongoing calls"
-                setShowBadge(false)
+            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "Incoming calls",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Incoming calls"
+                    setShowBadge(false)
+                }
+                manager.createNotificationChannel(channel)
             }
-            manager.createNotificationChannel(channel)
+            if (manager.getNotificationChannel(CHANNEL_ONGOING) == null) {
+                val ongoing = NotificationChannel(
+                    CHANNEL_ONGOING,
+                    "Ongoing calls",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "Ongoing calls"
+                    setShowBadge(false)
+                }
+                manager.createNotificationChannel(ongoing)
+            }
         } catch (e: Exception) {
         }
     }
@@ -265,6 +287,23 @@ class MyInCallService : InCallService() {
         try {
             setAudioRoute(CallAudioState.ROUTE_BLUETOOTH)
         } catch (e: Exception) {
+        }
+    }
+
+    fun audioRoute(): Int {
+        return try {
+            callAudioState?.route ?: CallAudioState.ROUTE_EARPIECE
+        } catch (e: Exception) {
+            CallAudioState.ROUTE_EARPIECE
+        }
+    }
+
+    fun bluetoothAvailable(): Boolean {
+        return try {
+            val mask = callAudioState?.supportedRouteMask ?: 0
+            mask and CallAudioState.ROUTE_BLUETOOTH != 0
+        } catch (e: Exception) {
+            false
         }
     }
 }
