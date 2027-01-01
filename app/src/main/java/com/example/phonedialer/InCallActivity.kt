@@ -145,6 +145,16 @@ class CallIconView(context: Context, private val type: String) : View(context) {
                     RectF(x(13.8f), x(5f), x(17f), x(19f)), x(1.2f), x(1.2f), fillPaint
                 )
             }
+            "phone" -> {
+                val path = Path().apply {
+                    moveTo(x(3.5f), x(16.5f))
+                    cubicTo(x(5f), x(8.5f), x(19f), x(8.5f), x(20.5f), x(16.5f))
+                    lineTo(x(17.2f), x(17.5f))
+                    cubicTo(x(16f), x(13f), x(8f), x(13f), x(6.8f), x(17.5f))
+                    close()
+                }
+                canvas.drawPath(path, fillPaint)
+            }
         }
     }
 }
@@ -153,14 +163,21 @@ class InCallActivity : AppCompatActivity() {
 
     private lateinit var nameText: TextView
     private lateinit var numberText: TextView
+    private lateinit var locationText: TextView
     private lateinit var statusText: TextView
     private lateinit var avatarText: TextView
     private lateinit var avatarImage: ImageView
     private lateinit var avatarFrame: FrameLayout
+    private lateinit var topBar: LinearLayout
+    private lateinit var incomingHeader: LinearLayout
+    private lateinit var incomingTitle: TextView
     private lateinit var simPill: TextView
-    private lateinit var answerBtn: TextView
-    private lateinit var declineBtn: TextView
-    private lateinit var bottomSpacer: View
+    private lateinit var answerBtn: LinearLayout
+    private lateinit var declineBtn: LinearLayout
+    private lateinit var arrowText: TextView
+    private lateinit var remindRow: LinearLayout
+    private lateinit var infoText: TextView
+    private lateinit var spamPill: TextView
     private lateinit var muteBtn: LinearLayout
     private lateinit var speakerBtn: LinearLayout
     private lateinit var holdBtn: LinearLayout
@@ -184,7 +201,6 @@ class InCallActivity : AppCompatActivity() {
     private var attachedVideoCall: InCallService.VideoCall? = null
     private var ringtone: Ringtone? = null
     private var ringing = false
-    private var ringbackPlaying = false
     private var toneGenerator: ToneGenerator? = null
     private val handler = Handler(Looper.getMainLooper())
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -208,20 +224,6 @@ class InCallActivity : AppCompatActivity() {
             } catch (e: Exception) {}
         }
         return toneGenerator
-    }
-
-    private fun startRingback() {
-        if (ringbackPlaying) return
-        ringbackPlaying = true
-        try {
-            tones()?.startTone(ToneGenerator.TONE_SUP_RINGTONE, 30000)
-        } catch (e: Exception) {}
-    }
-
-    private fun stopRingback() {
-        if (!ringbackPlaying) return
-        ringbackPlaying = false
-        try { toneGenerator?.stopTone() } catch (e: Exception) {}
     }
 
     private fun playKeyTone(key: Char) {
@@ -279,6 +281,10 @@ class InCallActivity : AppCompatActivity() {
             avatarFrame.animate().cancel()
             avatarFrame.animate().scaleX(1f).scaleY(1f).setDuration(200).start()
         }
+        if (::answerBtn.isInitialized) {
+            answerBtn.animate().cancel()
+            answerBtn.animate().scaleX(1f).scaleY(1f).setDuration(200).start()
+        }
     }
 
     private fun pulseAvatar() {
@@ -297,6 +303,21 @@ class InCallActivity : AppCompatActivity() {
                     .start()
             }
             .start()
+        if (::answerBtn.isInitialized) {
+            answerBtn.animate()
+                .scaleX(1.08f).scaleY(1.08f)
+                .setDuration(650)
+                .setInterpolator(DecelerateInterpolator())
+                .withEndAction {
+                    if (!ringing) return@withEndAction
+                    answerBtn.animate()
+                        .scaleX(1f).scaleY(1f)
+                        .setDuration(650)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                }
+                .start()
+        }
     }
 
     private fun pressEffect(view: View) {
@@ -434,7 +455,6 @@ class InCallActivity : AppCompatActivity() {
         remoteSurface.visibility = if (video) View.VISIBLE else View.GONE
         localFrame.visibility = if (video) View.VISIBLE else View.GONE
         avatarFrame.visibility = if (video) View.GONE else View.VISIBLE
-        numberText.visibility = if (video) View.GONE else View.VISIBLE
         nameText.textSize = if (video) 22f else 29f
     }
         override fun onCreate(savedInstanceState: Bundle?) {
@@ -526,7 +546,7 @@ class InCallActivity : AppCompatActivity() {
             layoutParams = FrameLayout.LayoutParams(-1, -1)
         }
 
-        val topBar = LinearLayout(this).apply {
+        topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(-1, -2)
@@ -570,6 +590,33 @@ class InCallActivity : AppCompatActivity() {
             }
         })
         root.addView(topBar)
+
+        incomingHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#26303F"))
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), Color.parseColor("#3D4A5C"))
+            }
+            setPadding(dp(22), dp(8), dp(22), dp(8))
+            layoutParams = LinearLayout.LayoutParams(-2, -2)
+            visibility = View.GONE
+        }
+        incomingTitle = TextView(this).apply {
+            text = "Incoming Call"
+            textSize = 16f; setTextColor(Color.WHITE)
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+        }
+        incomingHeader.addView(incomingTitle)
+        incomingHeader.addView(TextView(this).apply {
+            text = simLabel()
+            textSize = 12f; setTextColor(Color.parseColor("#AEB9C6"))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(2), 0, 0)
+        })
+        root.addView(incomingHeader)
 
         avatarFrame = FrameLayout(this).apply {
             background = GradientDrawable().apply {
@@ -627,19 +674,21 @@ class InCallActivity : AppCompatActivity() {
         root.addView(statusText)
 
         numberText = TextView(this).apply {
-            textSize = 12.5f; setTextColor(Color.parseColor("#C4CEDA"))
+            textSize = 13f; setTextColor(Color.parseColor("#C4CEDA"))
             gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#26303F"))
-                cornerRadius = dp(16).toFloat()
-                setStroke(dp(1), Color.parseColor("#3D4A5C"))
-            }
             setPadding(dp(14), dp(4), dp(14), dp(4))
             layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
-                topMargin = dp(7)
+                topMargin = dp(4)
             }
         }
         root.addView(numberText)
+
+        locationText = TextView(this).apply {
+            textSize = 13.5f; setTextColor(Color.parseColor("#AEB9C6"))
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        root.addView(locationText)
 
         secondCallBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -871,23 +920,47 @@ class InCallActivity : AppCompatActivity() {
         })
         root.addView(keypadBox)
 
+        remindRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, dp(4))
+            visibility = View.GONE
+        }
+        remindRow.addView(pillButton("◷  Remind Me") {
+            Toast.makeText(
+                this, "Reminder will be added soon", Toast.LENGTH_SHORT
+            ).show()
+        })
+        remindRow.addView(pillButton("✉  Message") {
+            stopRinging()
+            val call = MyInCallService.currentCall
+            try {
+                call?.reject(true, "I will call you back")
+            } catch (e: Exception) {
+                call?.reject(false, null)
+            }
+        })
+        root.addView(remindRow)
+
         bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, 0)
+            setPadding(dp(18), dp(12), dp(18), 0)
         }
-        declineBtn = roundButton("#F43F3F", 135f) {
+        declineBtn = roundButton("#F43F3F", "Decline", 0f) {
             stopRinging()
-            stopRingback()
             val call = MyInCallService.currentCall
             if (call?.details?.state == Call.STATE_RINGING) call.reject(false, null)
             else call?.disconnect()
         }
-        bottomSpacer = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(68), 1)
+        arrowText = TextView(this).apply {
+            text = "⟶"; textSize = 26f
+            setTextColor(Color.parseColor("#7C8DA6"))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             visibility = View.GONE
         }
-        answerBtn = roundButton("#30A46C", 0f) {
+        answerBtn = roundButton("#22C55E", "Answer", -42f) {
             stopRinging()
             val call = MyInCallService.currentCall ?: return@roundButton
             val videoState = call.details.videoState
@@ -901,16 +974,34 @@ class InCallActivity : AppCompatActivity() {
             } else call.answer(VideoProfile.STATE_AUDIO_ONLY)
         }
         bottomRow.addView(declineBtn)
-        bottomRow.addView(bottomSpacer)
+        bottomRow.addView(arrowText)
         bottomRow.addView(answerBtn)
         root.addView(bottomRow)
 
-        root.addView(TextView(this).apply {
+        infoText = TextView(this).apply {
             text = "HD Voice  •  Call encrypted"
-            textSize = 11.5f; setTextColor(Color.parseColor("#8FA0B3"))
+            textSize = 12f; setTextColor(Color.parseColor("#8FA0B3"))
             gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, 0)
-        })
+            setPadding(0, dp(10), 0, 0)
+        }
+        root.addView(infoText)
+
+        spamPill = TextView(this).apply {
+            text = "Unknown caller"
+            textSize = 12.5f; setTextColor(Color.parseColor("#D7DEE8"))
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#26303F"))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.parseColor("#3D4A5C"))
+            }
+            setPadding(dp(18), dp(7), dp(18), dp(7))
+            layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
+                topMargin = dp(10)
+            }
+            visibility = View.GONE
+        }
+        root.addView(spamPill)
 
         frame.addView(root)
         setContentView(frame)
@@ -1006,17 +1097,17 @@ class InCallActivity : AppCompatActivity() {
 
     private fun pillButton(label: String, onClick: () -> Unit): TextView {
         val btn = TextView(this).apply {
-            text = label; textSize = 12.5f
+            text = label; textSize = 13f
             setTextColor(Color.parseColor("#E6ECF5"))
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#26303F"))
-                cornerRadius = dp(20).toFloat()
+                cornerRadius = dp(22).toFloat()
                 setStroke(dp(1), Color.parseColor("#3D4A5C"))
             }
-            setPadding(dp(15), dp(6), dp(15), dp(6))
+            setPadding(dp(20), dp(9), dp(20), dp(9))
             layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
-                setMargins(dp(5), 0, dp(5), 0)
+                setMargins(dp(6), 0, dp(6), 0)
             }
             foreground = ripple()
             setOnClickListener { onClick() }
@@ -1049,7 +1140,7 @@ class InCallActivity : AppCompatActivity() {
             setColor(
                 Color.parseColor(if (active) "#F2F6FB" else "#26303F")
             )
-            cornerRadius = dp(20).toFloat()
+            cornerRadius = dp(22).toFloat()
             setStroke(
                 dp(1),
                 Color.parseColor(if (active) "#F2F6FB" else "#3D4A5C")
@@ -1057,21 +1148,41 @@ class InCallActivity : AppCompatActivity() {
         }
     }
 
-        private fun roundButton(color: String, rotate: Float, onClick: () -> Unit): TextView {
-        val btn = TextView(this).apply {
-            text = "☎"; textSize = 18f; setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            rotation = rotate
+    private fun roundButton(
+        color: String,
+        label: String,
+        iconRotation: Float,
+        onClick: () -> Unit
+    ): LinearLayout {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setOnClickListener { onClick() }
+        }
+        val circle = FrameLayout(this).apply {
             background = GradientDrawable().apply {
                 setColor(Color.parseColor(color)); shape = GradientDrawable.OVAL
             }
-            layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
+            layoutParams = LinearLayout.LayoutParams(dp(66), dp(66))
             elevation = dp(10).toFloat()
-            setOnClickListener { onClick() }
         }
-        pressEffect(btn)
-        return btn
-        }
+        circle.addView(CallIconView(this, "phone").apply {
+            rotation = iconRotation
+            layoutParams = FrameLayout.LayoutParams(dp(36), dp(36)).apply {
+                gravity = Gravity.CENTER
+            }
+        })
+        box.addView(circle)
+        box.addView(TextView(this).apply {
+            text = label; textSize = 13.5f
+            setTextColor(Color.parseColor("#E6ECF5"))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, 0)
+        })
+        pressEffect(box)
+        return box
+    }
+
     private fun toggleKeypad() {
         keypadOpen = !keypadOpen
         val showing = if (keypadOpen) keypadBox else controlsBox
@@ -1124,8 +1235,24 @@ class InCallActivity : AppCompatActivity() {
         val call = MyInCallService.currentCall ?: return
         val number = call.details.handle?.schemeSpecificPart ?: "Unknown"
         val name = lookupName(number)
+        val ringingNow = call.details.state == Call.STATE_RINGING
         nameText.text = name ?: number
-        numberText.text = number
+        numberText.text = if (ringingNow) "Mobile  •  $number" else number
+        numberText.background = if (ringingNow) null else GradientDrawable().apply {
+            setColor(Color.parseColor("#26303F"))
+            cornerRadius = dp(16).toFloat()
+            setStroke(dp(1), Color.parseColor("#3D4A5C"))
+        }
+        locationText.text = when {
+            number.startsWith("+91") -> "India"
+            number.startsWith("91") && number.length > 10 -> "India"
+            else -> ""
+        }
+        locationText.visibility =
+            if (ringingNow && locationText.text.isNotEmpty()) View.VISIBLE
+            else View.GONE
+        spamPill.text =
+            if (name != null) "✓  Caller verified" else "Unknown caller"
         avatarText.text = (name ?: number).firstOrNull()?.uppercase() ?: "?"
         if (photoLoadedFor != number) {
             photoLoadedFor = number
@@ -1226,18 +1353,35 @@ class InCallActivity : AppCompatActivity() {
         }.start()
     }
 
+    private fun setAvatarSize(size: Int) {
+        val params = avatarFrame.layoutParams as LinearLayout.LayoutParams
+        params.width = dp(size)
+        params.height = dp(size)
+        avatarFrame.layoutParams = params
+    }
+
+    private fun showIncomingLayout(show: Boolean) {
+        topBar.visibility = if (show) View.GONE else View.VISIBLE
+        incomingHeader.visibility = if (show) View.VISIBLE else View.GONE
+        remindRow.visibility = if (show) View.VISIBLE else View.GONE
+        arrowText.visibility = if (show) View.VISIBLE else View.GONE
+        spamPill.visibility = if (show) View.VISIBLE else View.GONE
+        statusText.visibility = if (show) View.GONE else View.VISIBLE
+        infoText.text =
+            if (show) "Incoming call..." else "HD Voice  •  Call encrypted"
+        setAvatarSize(if (show) 138 else 108)
+    }
+
     private fun updateUi(call: Call, state: Int) {
         when (state) {
             Call.STATE_RINGING -> {
-                stopRingback()
-                setStatus(
+                incomingTitle.text =
                     if (VideoProfile.isVideo(call.details.videoState))
-                        "Incoming video call"
-                    else "Incoming call"
-                )
+                        "Incoming Video Call"
+                    else "Incoming Call"
+                showIncomingLayout(true)
                 bottomRow.visibility = View.VISIBLE
                 answerBtn.visibility = View.VISIBLE
-                bottomSpacer.visibility = View.VISIBLE
                 declineBtn.visibility = View.VISIBLE
                 controlsBox.visibility = View.GONE
                 keypadBox.visibility = View.GONE
@@ -1245,39 +1389,36 @@ class InCallActivity : AppCompatActivity() {
             }
             Call.STATE_DIALING, Call.STATE_CONNECTING -> {
                 stopRinging()
+                showIncomingLayout(false)
                 setStatus(
                     if (VideoProfile.isVideo(call.details.videoState))
                         "Video calling"
                     else "Calling"
                 )
                 answerBtn.visibility = View.GONE
-                bottomSpacer.visibility = View.GONE
                 declineBtn.visibility = View.VISIBLE
                 if (!keypadOpen) controlsBox.visibility = View.VISIBLE
-                startRingback()
             }
             Call.STATE_ACTIVE -> {
                 stopRinging()
-                stopRingback()
+                showIncomingLayout(false)
                 answerBtn.visibility = View.GONE
-                bottomSpacer.visibility = View.GONE
                 declineBtn.visibility = View.VISIBLE
                 if (!keypadOpen) controlsBox.visibility = View.VISIBLE
                 if (startTime == 0L) startTime = System.currentTimeMillis()
             }
             Call.STATE_HOLDING -> {
                 stopRinging()
-                stopRingback()
+                showIncomingLayout(false)
                 setStatus("On hold")
                 answerBtn.visibility = View.GONE
-                bottomSpacer.visibility = View.GONE
             }
             Call.STATE_DISCONNECTED, Call.STATE_DISCONNECTING -> {
                 stopRinging()
-                stopRingback()
                 if (MyInCallService.calls.size <= 1) finish()
             }
         }
+        refreshCallInfo()
         attachVideoCall()
         updateControls()
     }
@@ -1285,7 +1426,6 @@ class InCallActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         stopRinging()
-        stopRingback()
         try { toneGenerator?.release() } catch (e: Exception) {}
         toneGenerator = null
         handler.removeCallbacks(timerRunnable)
