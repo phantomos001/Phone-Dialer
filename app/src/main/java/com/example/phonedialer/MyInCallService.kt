@@ -32,7 +32,6 @@ class MyInCallService : InCallService() {
             if (state == Call.STATE_DISCONNECTED ||
                 state == Call.STATE_DISCONNECTING
             ) {
-                cancelNotification()
             } else {
                 showNotification(call)
             }
@@ -42,6 +41,7 @@ class MyInCallService : InCallService() {
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
         CallState.setCall(call)
+        CallState.service = this
         try {
             call.registerCallback(callback)
         } catch (e: Exception) {
@@ -243,6 +243,30 @@ class MyInCallService : InCallService() {
             name
         } catch (e: Exception) {
             ""
-        }
+                fun setMutedCall(muted: Boolean) {
+        try { setMuted(muted) } catch (e: Exception) {}
     }
-}
+
+    fun setSpeakerCall(on: Boolean) {
+        try {
+            setAudioRoute(
+                if (on) android.telecom.CallAudioState.ROUTE_SPEAKER
+                else android.telecom.CallAudioState.ROUTE_EARPIECE
+            )
+            fun setSpeakerCall(on: Boolean) {
+        try {
+            setAudioRoute(
+                if (on) android.telecom.CallAudioState.ROUTE_SPEAKER
+                else android.telecom.CallAudioState.ROUTE_EARPIECE
+            )
+        } catch (e: Exception) {}
+    }
+
+    fun setBluetoothCall() {
+        try {
+            setAudioRoute(
+                android.telecom.CallAudioState.ROUTE_BLUETOOTH
+            )
+        } catch (e: Exception) {}
+    }
+        }
