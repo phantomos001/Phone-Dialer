@@ -39,6 +39,7 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -76,6 +77,7 @@ class InCallActivity : AppCompatActivity() {
     private var startTime = 0L
     private var keypadOpen = false
     private var useFrontCamera = true
+    private var compactUi = false
     private var photoLoadedFor = ""
     private var attachedVideoCall: InCallService.VideoCall? = null
     private var ringtone: Ringtone? = null
@@ -331,7 +333,7 @@ class InCallActivity : AppCompatActivity() {
         localFrame.visibility = if (video) View.VISIBLE else View.GONE
         avatarFrame.visibility = if (video) View.GONE else View.VISIBLE
         numberText.visibility = if (video) View.GONE else View.VISIBLE
-        nameText.textSize = if (video) 22f else 32f
+        nameText.textSize = if (video) 22f else 30f
     }
         override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -346,6 +348,11 @@ class InCallActivity : AppCompatActivity() {
         )
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.BLACK
+
+        val heightDp = resources.displayMetrics.heightPixels /
+            resources.displayMetrics.density
+        compactUi = heightDp < 800f
+        val avatarSize = if (compactUi) 118 else 148
 
         if (!hasCameraPermission()) {
             ActivityCompat.requestPermissions(
@@ -389,9 +396,9 @@ class InCallActivity : AppCompatActivity() {
                 setStroke(dp(1), Color.parseColor("#66FFFFFF"))
             }
             setPadding(dp(2), dp(2), dp(2), dp(2))
-            layoutParams = FrameLayout.LayoutParams(dp(108), dp(148)).apply {
+            layoutParams = FrameLayout.LayoutParams(dp(100), dp(136)).apply {
                 gravity = Gravity.TOP or Gravity.END
-                topMargin = dp(96)
+                topMargin = dp(84)
                 rightMargin = dp(16)
             }
             visibility = View.GONE
@@ -418,8 +425,9 @@ class InCallActivity : AppCompatActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(24), dp(44), dp(24), dp(24))
-            layoutParams = FrameLayout.LayoutParams(-1, -1)
+            setPadding(dp(24), dp(30), dp(24), dp(16))
+            layoutParams = FrameLayout.LayoutParams(-1, -2)
+            minimumHeight = resources.displayMetrics.heightPixels
         }
 
         val topBar = LinearLayout(this).apply {
@@ -428,7 +436,7 @@ class InCallActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(-1, -2)
         }
         topBar.addView(TextView(this).apply {
-            text = "‹"; textSize = 34f; setTextColor(Color.WHITE)
+            text = "‹"; textSize = 32f; setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setPadding(dp(6), 0, dp(14), dp(4))
             foreground = ripple()
@@ -439,23 +447,23 @@ class InCallActivity : AppCompatActivity() {
         })
         simPill = TextView(this).apply {
             text = simLabel()
-            textSize = 12.5f; setTextColor(Color.parseColor("#D7DEE8"))
+            textSize = 12f; setTextColor(Color.parseColor("#D7DEE8"))
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#26303F"))
                 cornerRadius = dp(16).toFloat()
                 setStroke(dp(1), Color.parseColor("#3D4A5C"))
             }
-            setPadding(dp(14), dp(6), dp(14), dp(6))
+            setPadding(dp(13), dp(5), dp(13), dp(5))
         }
         topBar.addView(simPill)
         topBar.addView(TextView(this).apply {
-            text = "•••"; textSize = 17f; setTextColor(Color.WHITE)
+            text = "•••"; textSize = 16f; setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#26303F")); shape = GradientDrawable.OVAL
                 setStroke(dp(1), Color.parseColor("#3D4A5C"))
             }
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply {
                 leftMargin = dp(10)
             }
             foreground = ripple()
@@ -473,9 +481,11 @@ class InCallActivity : AppCompatActivity() {
                 shape = GradientDrawable.OVAL
                 setStroke(dp(1), Color.parseColor("#4D6B7A"))
             }
-            setPadding(dp(9), dp(9), dp(9), dp(9))
-            layoutParams = LinearLayout.LayoutParams(dp(172), dp(172)).apply {
-                topMargin = dp(26)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                dp(avatarSize), dp(avatarSize)
+            ).apply {
+                topMargin = dp(12)
             }
         }
         val avatarInner = FrameLayout(this).apply {
@@ -487,7 +497,8 @@ class InCallActivity : AppCompatActivity() {
             layoutParams = FrameLayout.LayoutParams(-1, -1)
         }
         avatarText = TextView(this).apply {
-            textSize = 54f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            textSize = if (compactUi) 42f else 50f
+            setTextColor(Color.WHITE); gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             layoutParams = FrameLayout.LayoutParams(-1, -1)
         }
@@ -508,31 +519,31 @@ class InCallActivity : AppCompatActivity() {
         root.addView(avatarFrame)
 
         nameText = TextView(this).apply {
-            textSize = 32f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            textSize = 30f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             setTypeface(null, Typeface.BOLD)
             setShadowLayer(6f, 0f, 2f, Color.parseColor("#66000000"))
-            setPadding(0, dp(20), 0, 0)
+            setPadding(0, dp(12), 0, 0)
         }
         root.addView(nameText)
 
         statusText = TextView(this).apply {
-            textSize = 15f; setTextColor(Color.parseColor("#5EEAD4"))
+            textSize = 14.5f; setTextColor(Color.parseColor("#5EEAD4"))
             gravity = Gravity.CENTER
-            setPadding(0, dp(5), 0, 0)
+            setPadding(0, dp(3), 0, 0)
         }
         root.addView(statusText)
 
         numberText = TextView(this).apply {
-            textSize = 13.5f; setTextColor(Color.parseColor("#C4CEDA"))
+            textSize = 13f; setTextColor(Color.parseColor("#C4CEDA"))
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#26303F"))
                 cornerRadius = dp(16).toFloat()
                 setStroke(dp(1), Color.parseColor("#3D4A5C"))
             }
-            setPadding(dp(16), dp(6), dp(16), dp(6))
+            setPadding(dp(15), dp(5), dp(15), dp(5))
             layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
-                topMargin = dp(12)
+                topMargin = dp(8)
             }
         }
         root.addView(numberText)
@@ -545,9 +556,9 @@ class InCallActivity : AppCompatActivity() {
                 cornerRadius = dp(18).toFloat()
                 setStroke(dp(1), Color.parseColor("#334155"))
             }
-            setPadding(dp(18), dp(12), dp(10), dp(12))
+            setPadding(dp(18), dp(10), dp(10), dp(10))
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(18)
+                topMargin = dp(14)
             }
             visibility = View.GONE
         }
@@ -577,10 +588,10 @@ class InCallActivity : AppCompatActivity() {
         })
 
         dtmfText = TextView(this).apply {
-            textSize = 24f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            textSize = 22f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             letterSpacing = 0.12f
-            minHeight = dp(36)
+            minHeight = dp(30)
             visibility = View.GONE
         }
         root.addView(dtmfText)
@@ -676,7 +687,7 @@ class InCallActivity : AppCompatActivity() {
         val pillRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(16), 0, dp(2))
+            setPadding(0, dp(10), 0, dp(2))
         }
         bluetoothPill = pillButton("Bluetooth") {
             val svc = MyInCallService.instance ?: return@pillButton
@@ -726,7 +737,7 @@ class InCallActivity : AppCompatActivity() {
                 cornerRadius = dp(28).toFloat()
                 setStroke(dp(1), Color.parseColor("#334155"))
             }
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(dp(14), dp(8), dp(14), dp(8))
             layoutParams = LinearLayout.LayoutParams(-1, -2)
             visibility = View.GONE
         }
@@ -738,10 +749,10 @@ class InCallActivity : AppCompatActivity() {
             }
             for (k in chunk) {
                 val key = TextView(this).apply {
-                    text = k; textSize = 27f; setTextColor(Color.WHITE)
+                    text = k; textSize = 25f; setTextColor(Color.WHITE)
                     typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
                     gravity = Gravity.CENTER
-                    setPadding(0, dp(12), 0, dp(12))
+                    setPadding(0, dp(10), 0, dp(10))
                     layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                     foreground = ripple()
                     setOnClickListener {
@@ -765,7 +776,7 @@ class InCallActivity : AppCompatActivity() {
             text = "Hide keypad"; textSize = 15f
             setTextColor(Color.parseColor("#8AB4F8"))
             gravity = Gravity.CENTER
-            setPadding(0, dp(14), 0, dp(4))
+            setPadding(0, dp(12), 0, dp(4))
             foreground = ripple()
             setOnClickListener { toggleKeypad() }
         })
@@ -774,7 +785,7 @@ class InCallActivity : AppCompatActivity() {
         bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(22), 0, 0)
+            setPadding(0, dp(14), 0, 0)
         }
         declineBtn = roundButton("#F43F3F", 135f) {
             stopRinging()
@@ -784,7 +795,7 @@ class InCallActivity : AppCompatActivity() {
             else call?.disconnect()
         }
         bottomSpacer = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(80), 1)
+            layoutParams = LinearLayout.LayoutParams(dp(72), 1)
             visibility = View.GONE
         }
         answerBtn = roundButton("#30A46C", 0f) {
@@ -807,12 +818,18 @@ class InCallActivity : AppCompatActivity() {
 
         root.addView(TextView(this).apply {
             text = "HD Voice  •  Call encrypted"
-            textSize = 12.5f; setTextColor(Color.parseColor("#8FA0B3"))
+            textSize = 12f; setTextColor(Color.parseColor("#8FA0B3"))
             gravity = Gravity.CENTER
-            setPadding(0, dp(16), 0, 0)
+            setPadding(0, dp(10), 0, 0)
         })
 
-        frame.addView(root)
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+            layoutParams = FrameLayout.LayoutParams(-1, -1)
+        }
+        scroll.addView(root)
+        frame.addView(scroll)
         setContentView(frame)
 
         val introViews = listOf(
@@ -864,7 +881,7 @@ class InCallActivity : AppCompatActivity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(7), 0, dp(7))
+            setPadding(0, dp(4), 0, dp(4))
         }
     }
 
@@ -874,6 +891,7 @@ class InCallActivity : AppCompatActivity() {
         glyph: String?,
         onClick: () -> Unit
     ): LinearLayout {
+        val circleSize = if (compactUi) 58 else 66
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -886,31 +904,31 @@ class InCallActivity : AppCompatActivity() {
                 shape = GradientDrawable.OVAL
                 setStroke(dp(1), Color.parseColor("#46586E"))
             }
-            layoutParams = LinearLayout.LayoutParams(dp(70), dp(70))
+            layoutParams = LinearLayout.LayoutParams(dp(circleSize), dp(circleSize))
             elevation = dp(4).toFloat()
         }
         if (iconRes != null) {
             circle.addView(ImageView(this).apply {
                 setImageResource(iconRes)
                 setColorFilter(Color.WHITE)
-                layoutParams = FrameLayout.LayoutParams(dp(28), dp(28)).apply {
+                layoutParams = FrameLayout.LayoutParams(dp(26), dp(26)).apply {
                     gravity = Gravity.CENTER
                 }
             })
         } else {
             circle.addView(TextView(this).apply {
                 text = glyph ?: ""
-                textSize = 21f; setTextColor(Color.WHITE)
+                textSize = 20f; setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
                 layoutParams = FrameLayout.LayoutParams(-1, -1)
             })
         }
         box.addView(circle)
         box.addView(TextView(this).apply {
-            text = label; textSize = 13.5f
+            text = label; textSize = 13f
             setTextColor(Color.parseColor("#E6ECF5"))
             gravity = Gravity.CENTER
-            setPadding(0, dp(7), 0, 0)
+            setPadding(0, dp(5), 0, 0)
         })
         pressEffect(box)
         return box
@@ -918,7 +936,7 @@ class InCallActivity : AppCompatActivity() {
 
     private fun pillButton(label: String, onClick: () -> Unit): TextView {
         val btn = TextView(this).apply {
-            text = label; textSize = 13.5f
+            text = label; textSize = 13f
             setTextColor(Color.parseColor("#E6ECF5"))
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
@@ -926,7 +944,7 @@ class InCallActivity : AppCompatActivity() {
                 cornerRadius = dp(20).toFloat()
                 setStroke(dp(1), Color.parseColor("#3D4A5C"))
             }
-            setPadding(dp(18), dp(9), dp(18), dp(9))
+            setPadding(dp(16), dp(7), dp(16), dp(7))
             layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
                 setMargins(dp(5), 0, dp(5), 0)
             }
@@ -974,14 +992,15 @@ class InCallActivity : AppCompatActivity() {
     }
 
     private fun roundButton(color: String, rotate: Float, onClick: () -> Unit): TextView {
+        val size = if (compactUi) 64 else 72
         val btn = TextView(this).apply {
-            text = "☎"; textSize = 32f; setTextColor(Color.WHITE)
+            text = "☎"; textSize = 29f; setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             rotation = rotate
             background = GradientDrawable().apply {
                 setColor(Color.parseColor(color)); shape = GradientDrawable.OVAL
             }
-            layoutParams = LinearLayout.LayoutParams(dp(78), dp(78))
+            layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
             elevation = dp(10).toFloat()
             setOnClickListener { onClick() }
         }
