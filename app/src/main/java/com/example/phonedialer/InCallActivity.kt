@@ -63,16 +63,6 @@ class InCallActivity : ComponentActivity() {
         handleAction(intent)
     }
 
-    override fun onResume() {
-        super.onResume()
-        CallOverlay.uiVisible = true
-    }
-
-    override fun onPause() {
-        super.onPause()
-        CallOverlay.uiVisible = false
-    }
-
     private fun handleAction(intent: Intent?) {
         when (intent?.action) {
             MyInCallService.ACTION_ANSWER -> answerCall()
