@@ -507,7 +507,7 @@ fun CallScreen(onFinish: () -> Unit) {
 
             Spacer(Modifier.weight(1f))
 
-            if (showKeypad && !ringing) {
+                        if (showKeypad && !ringing) {
                 Text(
                     dtmfText.ifBlank { " " },
                     color = Color.White,
@@ -515,19 +515,21 @@ fun CallScreen(onFinish: () -> Unit) {
                 )
                 Spacer(Modifier.height(10.dp))
                 val keys = listOf(
-                    "1", "2", "3", "4", "5", "6",
-                    "7", "8", "9", "*", "0", "#"
+                    "1" to "", "2" to "ABC", "3" to "DEF",
+                    "4" to "GHI", "5" to "JKL", "6" to "MNO",
+                    "7" to "PQRS", "8" to "TUV", "9" to "WXYZ",
+                    "*" to "", "0" to "+", "#" to ""
                 )
                 keys.chunked(3).forEach { row ->
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(20.dp)
                     ) {
-                        row.forEach { key ->
+                        row.forEach { (key, letters) ->
                             Box(
                                 modifier = Modifier
-                                    .size(58.dp)
+                                    .size(62.dp)
                                     .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.12f))
+                                    .background(Color(0xFF2C2C2E))
                                     .clickable {
                                         dtmfText += key
                                         try {
@@ -538,13 +540,32 @@ fun CallScreen(onFinish: () -> Unit) {
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(key, color = Color.White, fontSize = 22.sp)
+                                Column(
+                                    horizontalAlignment =
+                                        Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        key,
+                                        color = Color.White,
+                                        fontSize = 24.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    if (letters.isNotBlank()) {
+                                        Text(
+                                            letters,
+                                            color = Color.White
+                                                .copy(alpha = 0.7f),
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                     Spacer(Modifier.height(10.dp))
                 }
-            }
+                        }
                         if (ringing) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
