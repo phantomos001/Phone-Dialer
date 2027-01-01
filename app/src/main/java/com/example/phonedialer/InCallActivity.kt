@@ -325,9 +325,11 @@ fun formatTime(millis: Long): String {
 fun CallScreen(onFinish: () -> Unit) {
     val context = LocalContext.current
     var tick by remember { mutableStateOf(0) }
+    val refresh = tick
     var muted by remember { mutableStateOf(false) }
     var showKeypad by remember { mutableStateOf(false) }
     var dtmfText by remember { mutableStateOf("") }
+    var hadCall by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         val listener: () -> Unit = { tick++ }
@@ -347,9 +349,17 @@ fun CallScreen(onFinish: () -> Unit) {
     val number = CallState.number()
 
     LaunchedEffect(state, call) {
-        if (call == null || state == Call.STATE_DISCONNECTED) {
+        if (call != null) {
+            hadCall = true
+        }
+        if (hadCall && state == Call.STATE_DISCONNECTED) {
             delay(600)
             onFinish()
+        } else if (call == null && !hadCall) {
+            delay(3000)
+            if (CallState.call == null) {
+                onFinish()
+            }
         }
     }
 
