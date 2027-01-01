@@ -92,6 +92,18 @@ class MyInCallService : InCallService() {
             true
         }
     }
+
+    private fun promote(builder: Notification.Builder) {
+        try {
+            val method = Notification.Builder::class.java
+                .getMethod(
+                    "setRequestPromotedOngoing",
+                    Boolean::class.javaPrimitiveType
+                )
+            method.invoke(builder, true)
+        } catch (e: Exception) {
+        }
+    }
         private fun showNotification(call: Call) {
         try {
             createChannel()
@@ -104,11 +116,7 @@ class MyInCallService : InCallService() {
             val ringing = call.state == Call.STATE_RINGING
 
             if (!ringing && !settingOn(KEY_NOTIFICATION)) {
-                val manager = getSystemService(
-                    Context.NOTIFICATION_SERVICE
-                ) as NotificationManager
-                manager.cancel(NOTIFICATION_ID)
-                manager.cancel(ONGOING_ID)
+                cancelNotification()
                 return
             }
 
@@ -166,6 +174,7 @@ class MyInCallService : InCallService() {
                     0L
                 }
                 if (connect > 0L) builder.setWhen(connect)
+                promote(builder)
             }
 
             val manager =
@@ -174,7 +183,22 @@ class MyInCallService : InCallService() {
                 manager.notify(NOTIFICATION_ID, builder.build())
             } else {
                 manager.cancel(NOTIFICATION_ID)
-                manager.notify(ONGOING_ID, builder.build())
+                try {
+                    if (Build.VERSION.SDK_INT >=
+                        Build.VERSION_CODES.Q
+                    ) {
+                        startForeground(
+                            ONGOING_ID,
+                            builder.build(),
+                            android.content.pm.ServiceInfo
+                                .FOREGROUND_SERVICE_TYPE_PHONE_CALL
+                        )
+                    } else {
+                        startForeground(ONGOING_ID, builder.build())
+                    }
+                } catch (e: Exception) {
+                    manager.notify(ONGOING_ID, builder.build())
+                }
             }
         } catch (e: Exception) {
         }
@@ -200,6 +224,10 @@ class MyInCallService : InCallService() {
                 getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.cancel(NOTIFICATION_ID)
             manager.cancel(ONGOING_ID)
+            try {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } catch (e: Exception) {
+            }
         } catch (e: Exception) {
         }
     }
