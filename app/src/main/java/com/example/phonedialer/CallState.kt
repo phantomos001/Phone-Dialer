@@ -5,8 +5,9 @@ import android.telecom.Call
 object CallState {
 
     var call: Call? = null
-    var service: MyInCallService? = null
         private set
+
+    var service: MyInCallService? = null
 
     private val listeners = mutableSetOf<() -> Unit>()
 
