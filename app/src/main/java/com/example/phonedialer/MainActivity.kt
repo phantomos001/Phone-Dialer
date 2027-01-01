@@ -49,6 +49,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.view.WindowManager
 
 class MainActivity : AppCompatActivity() {
     private lateinit var numberInput: EditText
