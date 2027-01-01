@@ -1,8 +1,12 @@
 package com.example.phonedialer
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -14,12 +18,16 @@ import android.telecom.CallAudioState
 import android.telecom.VideoProfile
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 
 class InCallActivity : AppCompatActivity() {
@@ -39,9 +47,12 @@ class InCallActivity : AppCompatActivity() {
     private lateinit var dtmfText: TextView
     private lateinit var secondCallBar: LinearLayout
     private lateinit var secondCallText: TextView
+    private lateinit var remoteSurface: SurfaceView
+    private lateinit var localSurface: SurfaceView
 
     private var startTime = 0L
     private var keypadOpen = false
+    private var attachedVideoCall: Call.VideoCall? = null
     private val handler = Handler(Looper.getMainLooper())
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -49,6 +60,12 @@ class InCallActivity : AppCompatActivity() {
         val tv = TypedValue()
         theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
         return ContextCompat.getDrawable(this, tv.resourceId)
+    }
+
+    private fun hasCameraPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            this, Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
     }
 
     private val timerRunnable = object : Runnable {
@@ -62,6 +79,7 @@ class InCallActivity : AppCompatActivity() {
                 val sec = (System.currentTimeMillis() - startTime) / 1000
                 statusText.text = String.format("%02d:%02d", sec / 60, sec % 60)
             }
+            attachVideoCall()
             refreshCallInfo()
             updateControls()
             handler.postDelayed(this, 700)
@@ -72,9 +90,107 @@ class InCallActivity : AppCompatActivity() {
         override fun onStateChanged(call: Call, state: Int) {
             runOnUiThread { updateUi(call, state) }
         }
+
+        override fun onDetailsChanged(call: Call, details: Call.Details) {
+            runOnUiThread {
+                attachVideoCall()
+                updateVideoVisibility()
+                updateControls()
+            }
+        }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
+    private val videoCallback = object : Call.VideoCall.Callback() {
+        override fun onSessionModifyRequestReceived(videoProfile: VideoProfile) {
+            runOnUiThread {
+                val vc = MyInCallService.currentCall?.videoCall ?: return@runOnUiThread
+                if (hasCameraPermission()) {
+                    vc.sendSessionModifyResponse(videoProfile)
+                } else {
+                    vc.sendSessionModifyResponse(
+                        VideoProfile(VideoProfile.STATE_AUDIO_ONLY)
+                    )
+                }
+                attachVideoCall()
+                updateVideoVisibility()
+            }
+        }
+
+        override fun onSessionModifyResponseReceived(
+            status: Int,
+            requestedProfile: VideoProfile?,
+            responseProfile: VideoProfile?
+        ) {
+            runOnUiThread {
+                attachVideoCall()
+                updateVideoVisibility()
+                updateControls()
+            }
+        }
+
+        override fun onCallSessionEvent(event: Int) {
+            runOnUiThread { attachVideoCall() }
+        }
+
+        override fun onPeerDimensionsChanged(width: Int, height: Int) {}
+
+        override fun onVideoQualityChanged(videoQuality: Int) {}
+
+        override fun onCallDataUsageChanged(dataUsage: Long) {}
+
+        override fun onCameraCapabilitiesChanged(
+            cameraCapabilities: VideoProfile.CameraCapabilities?
+        ) {}
+    }
+
+    private fun frontCameraId(): String? {
+        return try {
+            val cm = getSystemService(CAMERA_SERVICE) as CameraManager
+            cm.cameraIdList.firstOrNull { id ->
+                cm.getCameraCharacteristics(id)
+                    .get(CameraCharacteristics.LENS_FACING) ==
+                    CameraCharacteristics.LENS_FACING_FRONT
+            } ?: cm.cameraIdList.firstOrNull()
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun attachVideoCall() {
+        val call = MyInCallService.currentCall ?: return
+        val vc = call.videoCall ?: return
+        if (attachedVideoCall != vc) {
+            attachedVideoCall = vc
+            try { vc.registerCallback(videoCallback) } catch (e: Exception) {}
+            try { vc.setCamera(frontCameraId()) } catch (e: Exception) {}
+            try {
+                vc.setDeviceOrientation(
+                    @Suppress("DEPRECATION") windowManager.defaultDisplay.rotation
+                )
+            } catch (e: Exception) {}
+        }
+        try {
+            if (localSurface.holder.surface.isValid)
+                vc.setPreviewSurface(localSurface.holder.surface)
+        } catch (e: Exception) {}
+        try {
+            if (remoteSurface.holder.surface.isValid)
+                vc.setDisplaySurface(remoteSurface.holder.surface)
+        } catch (e: Exception) {}
+        updateVideoVisibility()
+    }
+
+    private fun updateVideoVisibility() {
+        if (!::remoteSurface.isInitialized) return
+        val call = MyInCallService.currentCall
+        val video = call != null && VideoProfile.isVideo(call.details.videoState)
+        remoteSurface.visibility = if (video) View.VISIBLE else View.GONE
+        localSurface.visibility = if (video) View.VISIBLE else View.GONE
+        avatarText.visibility = if (video) View.GONE else View.VISIBLE
+        nameText.visibility = if (video) View.GONE else View.VISIBLE
+        numberText.visibility = if (video) View.GONE else View.VISIBLE
+    }
+        override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
@@ -88,11 +204,58 @@ class InCallActivity : AppCompatActivity() {
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
 
+        if (!hasCameraPermission()) {
+            ActivityCompat.requestPermissions(
+                this, arrayOf(Manifest.permission.CAMERA), 300
+            )
+        }
+
+        val frame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+
+        remoteSurface = SurfaceView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(-1, -1)
+            visibility = View.GONE
+        }
+        remoteSurface.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) { attachVideoCall() }
+            override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) {
+                attachVideoCall()
+            }
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                try {
+                    MyInCallService.currentCall?.videoCall?.setDisplaySurface(null)
+                } catch (e: Exception) {}
+            }
+        })
+        frame.addView(remoteSurface)
+
+        localSurface = SurfaceView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(dp(110), dp(150)).apply {
+                gravity = Gravity.TOP or Gravity.END
+                topMargin = dp(48)
+                rightMargin = dp(16)
+            }
+            visibility = View.GONE
+        }
+        localSurface.setZOrderMediaOverlay(true)
+        localSurface.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) { attachVideoCall() }
+            override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) {
+                attachVideoCall()
+            }
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                try {
+                    MyInCallService.currentCall?.videoCall?.setPreviewSurface(null)
+                } catch (e: Exception) {}
+            }
+        })
+        frame.addView(localSurface)
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setBackgroundColor(Color.BLACK)
             setPadding(dp(24), dp(56), dp(24), dp(32))
+            layoutParams = FrameLayout.LayoutParams(-1, -1)
         }
 
         avatarText = TextView(this).apply {
@@ -167,8 +330,7 @@ class InCallActivity : AppCompatActivity() {
             visibility = View.GONE
         }
         root.addView(dtmfText)
-
-        controlsBox = LinearLayout(this).apply {
+                controlsBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(-1, -2)
         }
@@ -217,22 +379,35 @@ class InCallActivity : AppCompatActivity() {
         }
         videoBtn = controlButton("Video") {
             val call = MyInCallService.currentCall ?: return@controlButton
-            val caps = call.details.callCapabilities
-            val supported =
-                caps and Call.Details.CAPABILITY_SUPPORTS_VT_LOCAL_BIDIRECTIONAL != 0 &&
-                caps and Call.Details.CAPABILITY_SUPPORTS_VT_REMOTE_BIDIRECTIONAL != 0
-            val videoCall = call.videoCall
-            if (supported && videoCall != null) {
-                videoCall.sendSessionModifyRequest(
-                    VideoProfile(VideoProfile.STATE_BIDIRECTIONAL)
+            if (!hasCameraPermission()) {
+                ActivityCompat.requestPermissions(
+                    this, arrayOf(Manifest.permission.CAMERA), 300
                 )
-                Toast.makeText(this, "Video call requested", Toast.LENGTH_SHORT).show()
-            } else {
+                Toast.makeText(
+                    this, "Camera permission is required for video",
+                    Toast.LENGTH_SHORT
+                ).show()
+                return@controlButton
+            }
+            val videoCall = call.videoCall
+            if (videoCall == null) {
                 Toast.makeText(
                     this,
                     "Video calling is not supported for this call",
                     Toast.LENGTH_SHORT
                 ).show()
+                return@controlButton
+            }
+            attachVideoCall()
+            if (VideoProfile.isVideo(call.details.videoState)) {
+                videoCall.sendSessionModifyRequest(
+                    VideoProfile(VideoProfile.STATE_AUDIO_ONLY)
+                )
+            } else {
+                videoCall.sendSessionModifyRequest(
+                    VideoProfile(VideoProfile.STATE_BIDIRECTIONAL)
+                )
+                Toast.makeText(this, "Video call requested", Toast.LENGTH_SHORT).show()
             }
         }
         row2.addView(addBtn)
@@ -296,8 +471,14 @@ class InCallActivity : AppCompatActivity() {
         answerBtn = roundButton("#22C55E", 0f) {
             val call = MyInCallService.currentCall ?: return@roundButton
             val videoState = call.details.videoState
-            if (VideoProfile.isVideo(videoState)) call.answer(videoState)
-            else call.answer(VideoProfile.STATE_AUDIO_ONLY)
+            if (VideoProfile.isVideo(videoState) && hasCameraPermission())
+                call.answer(videoState)
+            else if (VideoProfile.isVideo(videoState)) {
+                ActivityCompat.requestPermissions(
+                    this, arrayOf(Manifest.permission.CAMERA), 300
+                )
+                call.answer(VideoProfile.STATE_AUDIO_ONLY)
+            } else call.answer(VideoProfile.STATE_AUDIO_ONLY)
         }
         bottomRow.addView(declineBtn)
         bottomRow.addView(View(this).apply {
@@ -306,7 +487,8 @@ class InCallActivity : AppCompatActivity() {
         bottomRow.addView(answerBtn)
         root.addView(bottomRow)
 
-        setContentView(root)
+        frame.addView(root)
+        setContentView(frame)
 
         val call = MyInCallService.currentCall
         if (call == null) {
@@ -316,10 +498,19 @@ class InCallActivity : AppCompatActivity() {
         call.registerCallback(callCallback)
         refreshCallInfo()
         updateUi(call, call.details.state)
+        attachVideoCall()
         handler.post(timerRunnable)
     }
 
-    private fun controlRow(): LinearLayout {
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 300) attachVideoCall()
+    }
+        private fun controlRow(): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -380,8 +571,10 @@ class InCallActivity : AppCompatActivity() {
             if (current.details.state == Call.STATE_ACTIVE) current.hold()
             if (other.details.state == Call.STATE_HOLDING) other.unhold()
             MyInCallService.currentCall = other
+            attachedVideoCall = null
             startTime = 0L
             refreshCallInfo()
+            attachVideoCall()
         } catch (e: Exception) {
             Toast.makeText(this, "Unable to swap calls", Toast.LENGTH_SHORT).show()
         }
@@ -416,9 +609,9 @@ class InCallActivity : AppCompatActivity() {
         } else {
             secondCallBar.visibility = View.GONE
         }
+        updateVideoVisibility()
     }
-
-    private fun updateControls() {
+        private fun updateControls() {
         if (!::muteBtn.isInitialized) return
         val svc = MyInCallService.instance
         val call = MyInCallService.currentCall
@@ -459,7 +652,10 @@ class InCallActivity : AppCompatActivity() {
                 controlsBox.visibility = View.GONE
             }
             Call.STATE_DIALING, Call.STATE_CONNECTING -> {
-                statusText.text = "Calling"
+                statusText.text =
+                    if (VideoProfile.isVideo(call.details.videoState))
+                        "Video calling"
+                    else "Calling"
                 answerBtn.visibility = View.GONE
                 if (!keypadOpen) controlsBox.visibility = View.VISIBLE
             }
@@ -476,12 +672,16 @@ class InCallActivity : AppCompatActivity() {
                 if (MyInCallService.calls.size <= 1) finish()
             }
         }
+        attachVideoCall()
         updateControls()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacks(timerRunnable)
+        try {
+            attachedVideoCall?.unregisterCallback(videoCallback)
+        } catch (e: Exception) {}
         MyInCallService.currentCall?.unregisterCallback(callCallback)
     }
 }
