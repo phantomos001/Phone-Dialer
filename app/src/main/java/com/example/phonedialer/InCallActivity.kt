@@ -310,8 +310,10 @@ fun BigRoundButton(
         ) {
             DrawIcon(icon, Color.White, Modifier.size(36.dp))
         }
-        Spacer(Modifier.height(6.dp))
-        Text(label, color = Color.White, fontSize = 14.sp)
+        if (label.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(label, color = Color.White, fontSize = 14.sp)
+        }
     }
 }
 
@@ -448,24 +450,24 @@ fun CallScreen(onFinish: () -> Unit) {
                 )
             }
 
-            Spacer(Modifier.height(34.dp))
+            Spacer(Modifier.height(if (showKeypad) 14.dp else 34.dp))
 
             Box(contentAlignment = Alignment.Center) {
                 Box(
                     Modifier
-                        .size(168.dp)
+                        .size(if (showKeypad) 96.dp else 168.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.05f))
                 )
                 Box(
                     Modifier
-                        .size(138.dp)
+                        .size(if (showKeypad) 80.dp else 138.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.08f))
                 )
                 Box(
                     modifier = Modifier
-                        .size(112.dp)
+                        .size(if (showKeypad) 64.dp else 112.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF2A3B52)),
                     contentAlignment = Alignment.Center
@@ -473,18 +475,18 @@ fun CallScreen(onFinish: () -> Unit) {
                     Text(
                         initials,
                         color = Color.White,
-                        fontSize = 40.sp,
+                        fontSize = if (showKeypad) 24.sp else 40.sp,
                         fontWeight = FontWeight.Medium
                     )
                 }
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(if (showKeypad) 12.dp else 24.dp))
 
             Text(
                 name.ifBlank { number.ifBlank { "Unknown" } },
                 color = Color.White,
-                fontSize = 34.sp,
+                fontSize = if (showKeypad) 26.sp else 34.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
             )
@@ -506,22 +508,24 @@ fun CallScreen(onFinish: () -> Unit) {
             Spacer(Modifier.weight(1f))
 
             if (showKeypad && !ringing) {
-                if (dtmfText.isNotBlank()) {
-                    Text(dtmfText, color = Color.White, fontSize = 22.sp)
-                    Spacer(Modifier.height(10.dp))
-                }
+                Text(
+                    dtmfText.ifBlank { " " },
+                    color = Color.White,
+                    fontSize = 22.sp
+                )
+                Spacer(Modifier.height(10.dp))
                 val keys = listOf(
                     "1", "2", "3", "4", "5", "6",
                     "7", "8", "9", "*", "0", "#"
                 )
                 keys.chunked(3).forEach { row ->
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(22.dp)
+                        horizontalArrangement = Arrangement.spacedBy(20.dp)
                     ) {
                         row.forEach { key ->
                             Box(
                                 modifier = Modifier
-                                    .size(64.dp)
+                                    .size(58.dp)
                                     .clip(CircleShape)
                                     .background(Color.White.copy(alpha = 0.12f))
                                     .clickable {
@@ -534,13 +538,12 @@ fun CallScreen(onFinish: () -> Unit) {
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(key, color = Color.White, fontSize = 24.sp)
+                                Text(key, color = Color.White, fontSize = 22.sp)
                             }
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(10.dp))
                 }
-                Spacer(Modifier.height(6.dp))
             }
                         if (ringing) {
                 Row(
@@ -718,30 +721,30 @@ fun CallScreen(onFinish: () -> Unit) {
                 }
                         }
                                     if (!ringing) {
-                Spacer(Modifier.height(38.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (showKeypad) {
+                Spacer(Modifier.height(if (showKeypad) 16.dp else 38.dp))
+
+                if (showKeypad) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .clickable { showKeypad = false }
+                            .padding(horizontal = 28.dp, vertical = 10.dp)
+                    ) {
                         Text(
-                            "Hide",
+                            "Hide keypad",
                             color = Color.White,
-                            fontSize = 16.sp,
-                            modifier = Modifier
-                                .clickable { showKeypad = false }
-                                .padding(end = 44.dp)
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium
                         )
                     }
-                    BigRoundButton(
-                        CallIcon.PHONE_DOWN, "",
-                        Color(0xFFFF3B30)
-                    ) { InCallActivity.hangUpCall() }
-                    if (showKeypad) {
-                        Spacer(Modifier.width(76.dp))
-                    }
+                    Spacer(Modifier.height(16.dp))
                 }
+
+                BigRoundButton(
+                    CallIcon.PHONE_DOWN, "",
+                    Color(0xFFFF3B30)
+                ) { InCallActivity.hangUpCall() }
             }
 
             Spacer(Modifier.height(10.dp))
