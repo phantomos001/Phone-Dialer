@@ -8,8 +8,10 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
+import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -50,6 +52,8 @@ class InCallActivity : AppCompatActivity() {
     private lateinit var speakerBtn: TextView
     private lateinit var holdBtn: TextView
     private lateinit var videoBtn: TextView
+    private lateinit var switchBtn: TextView
+    private lateinit var bluetoothBtn: TextView
     private lateinit var controlsBox: LinearLayout
     private lateinit var keypadBox: LinearLayout
     private lateinit var dtmfText: TextView
@@ -57,13 +61,17 @@ class InCallActivity : AppCompatActivity() {
     private lateinit var secondCallText: TextView
     private lateinit var remoteSurface: SurfaceView
     private lateinit var localSurface: SurfaceView
+    private lateinit var localFrame: FrameLayout
     private lateinit var bottomRow: LinearLayout
 
     private var startTime = 0L
     private var keypadOpen = false
+    private var useFrontCamera = true
     private var attachedVideoCall: InCallService.VideoCall? = null
     private var ringtone: Ringtone? = null
     private var ringing = false
+    private var ringbackPlaying = false
+    private var toneGenerator: ToneGenerator? = null
     private val handler = Handler(Looper.getMainLooper())
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -77,6 +85,48 @@ class InCallActivity : AppCompatActivity() {
         return ContextCompat.checkSelfPermission(
             this, Manifest.permission.CAMERA
         ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun tones(): ToneGenerator? {
+        if (toneGenerator == null) {
+            try {
+                toneGenerator = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 80)
+            } catch (e: Exception) {}
+        }
+        return toneGenerator
+    }
+
+    private fun startRingback() {
+        if (ringbackPlaying) return
+        ringbackPlaying = true
+        try {
+            tones()?.startTone(ToneGenerator.TONE_SUP_RINGTONE, 30000)
+        } catch (e: Exception) {}
+    }
+
+    private fun stopRingback() {
+        if (!ringbackPlaying) return
+        ringbackPlaying = false
+        try { toneGenerator?.stopTone() } catch (e: Exception) {}
+    }
+
+    private fun playKeyTone(key: Char) {
+        val tone = when (key) {
+            '1' -> ToneGenerator.TONE_DTMF_1
+            '2' -> ToneGenerator.TONE_DTMF_2
+            '3' -> ToneGenerator.TONE_DTMF_3
+            '4' -> ToneGenerator.TONE_DTMF_4
+            '5' -> ToneGenerator.TONE_DTMF_5
+            '6' -> ToneGenerator.TONE_DTMF_6
+            '7' -> ToneGenerator.TONE_DTMF_7
+            '8' -> ToneGenerator.TONE_DTMF_8
+            '9' -> ToneGenerator.TONE_DTMF_9
+            '0' -> ToneGenerator.TONE_DTMF_0
+            '*' -> ToneGenerator.TONE_DTMF_S
+            '#' -> ToneGenerator.TONE_DTMF_P
+            else -> return
+        }
+        try { tones()?.startTone(tone, 150) } catch (e: Exception) {}
     }
 
     private fun startRinging() {
@@ -139,9 +189,9 @@ class InCallActivity : AppCompatActivity() {
         view.setOnTouchListener { v, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN ->
-                    v.animate().scaleX(0.93f).scaleY(0.93f).setDuration(90).start()
+                    v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(90).start()
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(160)
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(170)
                         .setInterpolator(DecelerateInterpolator()).start()
             }
             false
@@ -223,13 +273,14 @@ class InCallActivity : AppCompatActivity() {
         ) {}
     }
 
-    private fun frontCameraId(): String? {
+    private fun cameraId(front: Boolean): String? {
         return try {
             val cm = getSystemService(CAMERA_SERVICE) as CameraManager
+            val wanted = if (front) CameraCharacteristics.LENS_FACING_FRONT
+            else CameraCharacteristics.LENS_FACING_BACK
             cm.cameraIdList.firstOrNull { id ->
                 cm.getCameraCharacteristics(id)
-                    .get(CameraCharacteristics.LENS_FACING) ==
-                    CameraCharacteristics.LENS_FACING_FRONT
+                    .get(CameraCharacteristics.LENS_FACING) == wanted
             } ?: cm.cameraIdList.firstOrNull()
         } catch (e: Exception) {
             null
@@ -242,7 +293,7 @@ class InCallActivity : AppCompatActivity() {
         if (attachedVideoCall != vc) {
             attachedVideoCall = vc
             try { vc.registerCallback(videoCallback) } catch (e: Exception) {}
-            try { vc.setCamera(frontCameraId()) } catch (e: Exception) {}
+            try { vc.setCamera(cameraId(useFrontCamera)) } catch (e: Exception) {}
             try {
                 vc.setDeviceOrientation(
                     @Suppress("DEPRECATION") windowManager.defaultDisplay.rotation
@@ -265,10 +316,11 @@ class InCallActivity : AppCompatActivity() {
         val call = MyInCallService.currentCall
         val video = call != null && VideoProfile.isVideo(call.details.videoState)
         remoteSurface.visibility = if (video) View.VISIBLE else View.GONE
-        localSurface.visibility = if (video) View.VISIBLE else View.GONE
+        localFrame.visibility = if (video) View.VISIBLE else View.GONE
         avatarText.visibility = if (video) View.GONE else View.VISIBLE
-        nameText.visibility = if (video) View.GONE else View.VISIBLE
         numberText.visibility = if (video) View.GONE else View.VISIBLE
+        nameText.visibility = View.VISIBLE
+        nameText.textSize = if (video) 20f else 30f
     }
         override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -294,7 +346,7 @@ class InCallActivity : AppCompatActivity() {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
-                    Color.parseColor("#141816"),
+                    Color.parseColor("#161B18"),
                     Color.parseColor("#0A0C0B"),
                     Color.BLACK
                 )
@@ -318,13 +370,23 @@ class InCallActivity : AppCompatActivity() {
         })
         frame.addView(remoteSurface)
 
-        localSurface = SurfaceView(this).apply {
-            layoutParams = FrameLayout.LayoutParams(dp(104), dp(144)).apply {
+        localFrame = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.BLACK)
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), Color.parseColor("#66FFFFFF"))
+            }
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+            layoutParams = FrameLayout.LayoutParams(dp(108), dp(148)).apply {
                 gravity = Gravity.TOP or Gravity.END
-                topMargin = dp(48)
+                topMargin = dp(52)
                 rightMargin = dp(16)
             }
             visibility = View.GONE
+            elevation = dp(8).toFloat()
+        }
+        localSurface = SurfaceView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(-1, -1)
         }
         localSurface.setZOrderMediaOverlay(true)
         localSurface.holder.addCallback(object : SurfaceHolder.Callback {
@@ -338,12 +400,13 @@ class InCallActivity : AppCompatActivity() {
                 } catch (e: Exception) {}
             }
         })
-        frame.addView(localSurface)
+        localFrame.addView(localSurface)
+        frame.addView(localFrame)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(28), dp(64), dp(28), dp(36))
+            setPadding(dp(20), dp(56), dp(20), dp(28))
             layoutParams = FrameLayout.LayoutParams(-1, -1)
         }
 
@@ -351,9 +414,9 @@ class InCallActivity : AppCompatActivity() {
             textSize = 36f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1E2421"))
+                setColor(Color.parseColor("#202622"))
                 shape = GradientDrawable.OVAL
-                setStroke(dp(1), Color.parseColor("#39413C"))
+                setStroke(dp(1), Color.parseColor("#3A443E"))
             }
             layoutParams = LinearLayout.LayoutParams(dp(96), dp(96))
         }
@@ -362,12 +425,13 @@ class InCallActivity : AppCompatActivity() {
         nameText = TextView(this).apply {
             textSize = 30f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            setPadding(0, dp(22), 0, 0)
+            setShadowLayer(6f, 0f, 2f, Color.parseColor("#99000000"))
+            setPadding(0, dp(20), 0, 0)
         }
         root.addView(nameText)
 
         numberText = TextView(this).apply {
-            textSize = 15f; setTextColor(Color.parseColor("#8B948E"))
+            textSize = 15f; setTextColor(Color.parseColor("#9AA39D"))
             gravity = Gravity.CENTER
             letterSpacing = 0.04f
             setPadding(0, dp(4), 0, 0)
@@ -375,9 +439,10 @@ class InCallActivity : AppCompatActivity() {
         root.addView(numberText)
 
         statusText = TextView(this).apply {
-            textSize = 13f; setTextColor(Color.parseColor("#8B948E"))
+            textSize = 13f; setTextColor(Color.parseColor("#C9D1CB"))
             gravity = Gravity.CENTER
             letterSpacing = 0.14f
+            setShadowLayer(6f, 0f, 2f, Color.parseColor("#99000000"))
             setPadding(0, dp(10), 0, 0)
         }
         root.addView(statusText)
@@ -386,7 +451,7 @@ class InCallActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#171C19"))
+                setColor(Color.parseColor("#E6171C19"))
                 cornerRadius = dp(18).toFloat()
                 setStroke(dp(1), Color.parseColor("#2A322D"))
             }
@@ -403,14 +468,14 @@ class InCallActivity : AppCompatActivity() {
         secondCallBar.addView(secondCallText)
         secondCallBar.addView(TextView(this).apply {
             text = "Swap"; textSize = 14f
-            setTextColor(Color.parseColor("#7FB0FF"))
+            setTextColor(Color.parseColor("#8AB4F8"))
             setPadding(dp(12), dp(8), dp(12), dp(8))
             foreground = ripple()
             setOnClickListener { swapCalls() }
         })
         secondCallBar.addView(TextView(this).apply {
             text = "Merge"; textSize = 14f
-            setTextColor(Color.parseColor("#7FB0FF"))
+            setTextColor(Color.parseColor("#8AB4F8"))
             setPadding(dp(12), dp(8), dp(12), dp(8))
             foreground = ripple()
             setOnClickListener { mergeCalls() }
@@ -431,7 +496,14 @@ class InCallActivity : AppCompatActivity() {
         root.addView(dtmfText)
                 controlsBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#D9121513"))
+                cornerRadius = dp(28).toFloat()
+                setStroke(dp(1), Color.parseColor("#2C332F"))
+            }
+            setPadding(dp(10), dp(10), dp(10), dp(10))
             layoutParams = LinearLayout.LayoutParams(-1, -2)
+            elevation = dp(10).toFloat()
         }
 
         val row1 = controlRow()
@@ -439,41 +511,6 @@ class InCallActivity : AppCompatActivity() {
             val svc = MyInCallService.instance ?: return@controlButton
             val muted = svc.callAudioState?.isMuted ?: false
             svc.setMuted(!muted)
-            updateControls()
-        }
-        val keypadBtn = controlButton("Keypad") { toggleKeypad() }
-        speakerBtn = controlButton("Speaker") {
-            val svc = MyInCallService.instance ?: return@controlButton
-            val route = svc.callAudioState?.route ?: CallAudioState.ROUTE_EARPIECE
-            if (route == CallAudioState.ROUTE_SPEAKER)
-                svc.setAudioRoute(CallAudioState.ROUTE_EARPIECE)
-            else svc.setAudioRoute(CallAudioState.ROUTE_SPEAKER)
-            updateControls()
-        }
-        row1.addView(muteBtn)
-        row1.addView(keypadBtn)
-        row1.addView(speakerBtn)
-        controlsBox.addView(row1)
-
-        val row2 = controlRow()
-        val addBtn = controlButton("Add call") {
-            val call = MyInCallService.currentCall
-            if (call != null && call.details.state == Call.STATE_ACTIVE) {
-                try { call.hold() } catch (e: Exception) {}
-            }
-            startActivity(
-                android.content.Intent(this, MainActivity::class.java)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        }
-        holdBtn = controlButton("Hold") {
-            val call = MyInCallService.currentCall ?: return@controlButton
-            try {
-                if (call.details.state == Call.STATE_HOLDING) call.unhold()
-                else call.hold()
-            } catch (e: Exception) {
-                Toast.makeText(this, "Hold is not available", Toast.LENGTH_SHORT).show()
-            }
             updateControls()
         }
         videoBtn = controlButton("Video") {
@@ -509,14 +546,86 @@ class InCallActivity : AppCompatActivity() {
                 Toast.makeText(this, "Video call requested", Toast.LENGTH_SHORT).show()
             }
         }
+        speakerBtn = controlButton("Speaker") {
+            val svc = MyInCallService.instance ?: return@controlButton
+            val route = svc.callAudioState?.route ?: CallAudioState.ROUTE_EARPIECE
+            if (route == CallAudioState.ROUTE_SPEAKER)
+                svc.setAudioRoute(CallAudioState.ROUTE_EARPIECE)
+            else svc.setAudioRoute(CallAudioState.ROUTE_SPEAKER)
+            updateControls()
+        }
+        val keypadBtn = controlButton("Keypad") { toggleKeypad() }
+        row1.addView(muteBtn)
+        row1.addView(videoBtn)
+        row1.addView(speakerBtn)
+        row1.addView(keypadBtn)
+        controlsBox.addView(row1)
+
+        val row2 = controlRow()
+        val addBtn = controlButton("Add call") {
+            val call = MyInCallService.currentCall
+            if (call != null && call.details.state == Call.STATE_ACTIVE) {
+                try { call.hold() } catch (e: Exception) {}
+            }
+            startActivity(
+                android.content.Intent(this, MainActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+        holdBtn = controlButton("Hold") {
+            val call = MyInCallService.currentCall ?: return@controlButton
+            try {
+                if (call.details.state == Call.STATE_HOLDING) call.unhold()
+                else call.hold()
+            } catch (e: Exception) {
+                Toast.makeText(this, "Hold is not available", Toast.LENGTH_SHORT).show()
+            }
+            updateControls()
+        }
+        switchBtn = controlButton("Switch") {
+            useFrontCamera = !useFrontCamera
+            val vc = MyInCallService.currentCall?.videoCall
+            if (vc == null) {
+                Toast.makeText(
+                    this, "Switch camera is available on video calls",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                try { vc.setCamera(cameraId(useFrontCamera)) } catch (e: Exception) {}
+                attachVideoCall()
+            }
+            updateControls()
+        }
+        bluetoothBtn = controlButton("Bluetooth") {
+            val svc = MyInCallService.instance ?: return@controlButton
+            val state = svc.callAudioState
+            val supported = state?.supportedRouteMask ?: 0
+            if (supported and CallAudioState.ROUTE_BLUETOOTH == 0) {
+                Toast.makeText(
+                    this, "No Bluetooth device connected", Toast.LENGTH_SHORT
+                ).show()
+            } else if (state?.route == CallAudioState.ROUTE_BLUETOOTH) {
+                svc.setAudioRoute(CallAudioState.ROUTE_EARPIECE)
+            } else {
+                svc.setAudioRoute(CallAudioState.ROUTE_BLUETOOTH)
+            }
+            updateControls()
+        }
         row2.addView(addBtn)
         row2.addView(holdBtn)
-        row2.addView(videoBtn)
+        row2.addView(switchBtn)
+        row2.addView(bluetoothBtn)
         controlsBox.addView(row2)
         root.addView(controlsBox)
 
         keypadBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#D9121513"))
+                cornerRadius = dp(28).toFloat()
+                setStroke(dp(1), Color.parseColor("#2C332F"))
+            }
+            setPadding(dp(14), dp(10), dp(14), dp(10))
             layoutParams = LinearLayout.LayoutParams(-1, -2)
             visibility = View.GONE
         }
@@ -531,12 +640,13 @@ class InCallActivity : AppCompatActivity() {
                     text = k; textSize = 27f; setTextColor(Color.WHITE)
                     typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
                     gravity = Gravity.CENTER
-                    setPadding(0, dp(13), 0, dp(13))
+                    setPadding(0, dp(12), 0, dp(12))
                     layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                     foreground = ripple()
                     setOnClickListener {
                         val call = MyInCallService.currentCall ?: return@setOnClickListener
                         dtmfText.append(k)
+                        playKeyTone(k[0])
                         try {
                             call.playDtmfTone(k[0])
                             handler.postDelayed({
@@ -552,7 +662,7 @@ class InCallActivity : AppCompatActivity() {
         }
         keypadBox.addView(TextView(this).apply {
             text = "Hide keypad"; textSize = 15f
-            setTextColor(Color.parseColor("#7FB0FF"))
+            setTextColor(Color.parseColor("#8AB4F8"))
             gravity = Gravity.CENTER
             setPadding(0, dp(14), 0, dp(4))
             foreground = ripple()
@@ -563,10 +673,11 @@ class InCallActivity : AppCompatActivity() {
         bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(30), 0, 0)
+            setPadding(0, dp(24), 0, 0)
         }
         declineBtn = roundButton("#E5484D", 135f) {
             stopRinging()
+            stopRingback()
             val call = MyInCallService.currentCall
             if (call?.details?.state == Call.STATE_RINGING) call.reject(false, null)
             else call?.disconnect()
@@ -586,7 +697,7 @@ class InCallActivity : AppCompatActivity() {
         }
         bottomRow.addView(declineBtn)
         bottomRow.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(72), 1)
+            layoutParams = LinearLayout.LayoutParams(dp(80), 1)
         })
         bottomRow.addView(answerBtn)
         root.addView(bottomRow)
@@ -633,22 +744,21 @@ class InCallActivity : AppCompatActivity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(5), 0, dp(5))
+            setPadding(0, dp(4), 0, dp(4))
         }
     }
 
     private fun controlButton(label: String, onClick: () -> Unit): TextView {
         val btn = TextView(this).apply {
-            text = label; textSize = 14f; setTextColor(Color.WHITE)
+            text = label; textSize = 12.5f; setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            letterSpacing = 0.02f
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1B201D"))
-                cornerRadius = dp(32).toFloat()
-                setStroke(dp(1), Color.parseColor("#2C332F"))
+                setColor(Color.parseColor("#232925"))
+                cornerRadius = dp(27).toFloat()
+                setStroke(dp(1), Color.parseColor("#333B36"))
             }
-            layoutParams = LinearLayout.LayoutParams(0, dp(60), 1f).apply {
-                setMargins(dp(5), 0, dp(5), 0)
+            layoutParams = LinearLayout.LayoutParams(0, dp(54), 1f).apply {
+                setMargins(dp(4), 0, dp(4), 0)
             }
             foreground = ripple()
             setOnClickListener { onClick() }
@@ -661,25 +771,26 @@ class InCallActivity : AppCompatActivity() {
         btn.setTextColor(if (active) Color.BLACK else Color.WHITE)
         btn.background = GradientDrawable().apply {
             setColor(
-                Color.parseColor(if (active) "#F2F4F3" else "#1B201D")
+                Color.parseColor(if (active) "#F2F4F3" else "#232925")
             )
-            cornerRadius = dp(32).toFloat()
+            cornerRadius = dp(27).toFloat()
             setStroke(
                 dp(1),
-                Color.parseColor(if (active) "#F2F4F3" else "#2C332F")
+                Color.parseColor(if (active) "#F2F4F3" else "#333B36")
             )
         }
     }
 
     private fun roundButton(color: String, rotate: Float, onClick: () -> Unit): TextView {
         val btn = TextView(this).apply {
-            text = "☎"; textSize = 30f; setTextColor(Color.WHITE)
+            text = "☎"; textSize = 31f; setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             rotation = rotate
             background = GradientDrawable().apply {
                 setColor(Color.parseColor(color)); shape = GradientDrawable.OVAL
             }
-            layoutParams = LinearLayout.LayoutParams(dp(72), dp(72))
+            layoutParams = LinearLayout.LayoutParams(dp(76), dp(76))
+            elevation = dp(8).toFloat()
             setOnClickListener { onClick() }
         }
         pressEffect(btn)
@@ -762,11 +873,16 @@ class InCallActivity : AppCompatActivity() {
             speakerBtn,
             svc?.callAudioState?.route == CallAudioState.ROUTE_SPEAKER
         )
+        setControlActive(
+            bluetoothBtn,
+            svc?.callAudioState?.route == CallAudioState.ROUTE_BLUETOOTH
+        )
         val holding = call?.details?.state == Call.STATE_HOLDING
         holdBtn.text = if (holding) "Resume" else "Hold"
         setControlActive(holdBtn, holding)
         val video = call != null && VideoProfile.isVideo(call.details.videoState)
         setControlActive(videoBtn, video)
+        setControlActive(switchBtn, !useFrontCamera)
     }
 
     private fun lookupName(number: String): String? {
@@ -794,13 +910,17 @@ class InCallActivity : AppCompatActivity() {
     private fun updateUi(call: Call, state: Int) {
         when (state) {
             Call.STATE_RINGING -> {
+                stopRingback()
                 setStatus(
                     if (VideoProfile.isVideo(call.details.videoState))
                         "INCOMING VIDEO CALL"
                     else "INCOMING CALL"
                 )
+                bottomRow.visibility = View.VISIBLE
                 answerBtn.visibility = View.VISIBLE
+                declineBtn.visibility = View.VISIBLE
                 controlsBox.visibility = View.GONE
+                keypadBox.visibility = View.GONE
                 startRinging()
             }
             Call.STATE_DIALING, Call.STATE_CONNECTING -> {
@@ -811,21 +931,27 @@ class InCallActivity : AppCompatActivity() {
                     else "CALLING"
                 )
                 answerBtn.visibility = View.GONE
+                declineBtn.visibility = View.VISIBLE
                 if (!keypadOpen) controlsBox.visibility = View.VISIBLE
+                startRingback()
             }
             Call.STATE_ACTIVE -> {
                 stopRinging()
+                stopRingback()
                 answerBtn.visibility = View.GONE
+                declineBtn.visibility = View.VISIBLE
                 if (!keypadOpen) controlsBox.visibility = View.VISIBLE
                 if (startTime == 0L) startTime = System.currentTimeMillis()
             }
             Call.STATE_HOLDING -> {
                 stopRinging()
+                stopRingback()
                 setStatus("ON HOLD")
                 answerBtn.visibility = View.GONE
             }
             Call.STATE_DISCONNECTED, Call.STATE_DISCONNECTING -> {
                 stopRinging()
+                stopRingback()
                 if (MyInCallService.calls.size <= 1) finish()
             }
         }
@@ -836,6 +962,9 @@ class InCallActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         stopRinging()
+        stopRingback()
+        try { toneGenerator?.release() } catch (e: Exception) {}
+        toneGenerator = null
         handler.removeCallbacks(timerRunnable)
         try {
             attachedVideoCall?.unregisterCallback(videoCallback)
