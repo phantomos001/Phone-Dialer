@@ -56,7 +56,7 @@ object CallState {
                 notifyChanged()
             }
 
-            override fun onCallSessionEvent(event: String) {
+            override fun onCallSessionEvent(event: Int) {
             }
         }
 
