@@ -8,6 +8,7 @@ import android.app.Person
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -25,7 +26,7 @@ class MyInCallService : InCallService() {
 
     companion object {
         private const val CHANNEL_ID = "calls_v2"
-        private const val CHANNEL_ONGOING = "calls_ongoing_v3"
+        private const val CHANNEL_ONGOING = "calls_ongoing_v4"
         private const val NOTIFICATION_ID = 1001
         private const val ONGOING_ID = 1002
         const val ACTION_ANSWER = "com.example.phonedialer.ANSWER"
@@ -80,6 +81,16 @@ class MyInCallService : InCallService() {
         CallState.notifyChanged()
         val call = CallState.call
         if (call != null && call.state != Call.STATE_RINGING) {
+            showNotification(call)
+        }
+    }
+
+    fun refreshNotification() {
+        val call = CallState.call
+        if (call != null &&
+            call.state != Call.STATE_DISCONNECTED &&
+            call.state != Call.STATE_DISCONNECTING
+        ) {
             showNotification(call)
         }
     }
@@ -161,7 +172,8 @@ class MyInCallService : InCallService() {
             CallState.notifyChanged()
         }, 350)
     }
-        private fun showNotification(call: Call) {
+
+    private fun showNotification(call: Call) {
         try {
             createChannel()
             val number = try {
@@ -233,6 +245,40 @@ class MyInCallService : InCallService() {
                 if (connect > 0L) builder.setWhen(connect)
                 promote(builder)
 
+                if (settingOn(KEY_BUBBLE) &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                ) {
+                    try {
+                        val bubbleIntent = Intent(
+                            this, InCallActivity::class.java
+                        ).apply {
+                            action = Intent.ACTION_VIEW
+                            addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            )
+                        }
+                        val bubblePending = PendingIntent.getActivity(
+                            this, 10, bubbleIntent,
+                            PendingIntent.FLAG_UPDATE_CURRENT or
+                                PendingIntent.FLAG_MUTABLE
+                        )
+                        val bubble = Notification.BubbleMetadata.Builder(
+                            bubblePending,
+                            Icon.createWithResource(
+                                this,
+                                android.R.drawable.sym_call_outgoing
+                            )
+                        )
+                            .setDesiredHeight(600)
+                            .setAutoExpandBubble(false)
+                            .setSuppressNotification(false)
+                            .build()
+                        builder.setBubbleMetadata(bubble)
+                    } catch (e: Exception) {
+                    }
+                }
+
                 val speakerOn =
                     audioRoute() == CallAudioState.ROUTE_SPEAKER
                 builder.addAction(
@@ -259,22 +305,7 @@ class MyInCallService : InCallService() {
                 manager.notify(NOTIFICATION_ID, builder.build())
             } else {
                 manager.cancel(NOTIFICATION_ID)
-                try {
-                    if (Build.VERSION.SDK_INT >=
-                        Build.VERSION_CODES.Q
-                    ) {
-                        startForeground(
-                            ONGOING_ID,
-                            builder.build(),
-                            android.content.pm.ServiceInfo
-                                .FOREGROUND_SERVICE_TYPE_PHONE_CALL
-                        )
-                    } else {
-                        startForeground(ONGOING_ID, builder.build())
-                    }
-                } catch (e: Exception) {
-                    manager.notify(ONGOING_ID, builder.build())
-                }
+                manager.notify(ONGOING_ID, builder.build())
             }
         } catch (e: Exception) {
         }
@@ -296,14 +327,11 @@ class MyInCallService : InCallService() {
                 getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.cancel(NOTIFICATION_ID)
             manager.cancel(ONGOING_ID)
-            try {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-            } catch (e: Exception) {
-            }
         } catch (e: Exception) {
         }
     }
-        private fun createChannel() {
+
+    private fun createChannel() {
         try {
             val manager =
                 getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
