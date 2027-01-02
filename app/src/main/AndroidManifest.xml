@@ -83,5 +83,17 @@
             </intent-filter>
         </service>
 
+        <receiver
+            android:name=".CallActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.phonedialer.ANSWER" />
+                <action android:name="com.example.phonedialer.DECLINE" />
+                <action android:name="com.example.phonedialer.HANGUP" />
+                <action android:name="com.example.phonedialer.SPEAKER" />
+                <action android:name="com.example.phonedialer.MUTE" />
+            </intent-filter>
+        </receiver>
+
     </application>
 </manifest>
