@@ -2,6 +2,7 @@ package com.example.phonedialer
 
 import android.telecom.Call
 import android.telecom.VideoProfile
+import android.telecom.InCallService
 
 object CallState {
 
@@ -21,7 +22,8 @@ object CallState {
 
     private val listeners = mutableSetOf<() -> Unit>()
 
-    private val videoCallback = object : Call.VideoCall.Callback() {
+    private val videoCallback =
+        object : InCallService.VideoCall.Callback() {
 
         override fun onSessionModifyRequestReceived(
             videoProfile: VideoProfile
