@@ -1,11 +1,9 @@
 package com.example.phonedialer
 
 import android.Manifest
-import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.hardware.camera2.CameraCharacteristics
@@ -16,7 +14,6 @@ import android.provider.ContactsContract
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.VideoProfile
-import android.util.Rational
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowManager
@@ -86,33 +83,8 @@ class InCallActivity : ComponentActivity() {
         handleAction(intent)
     }
 
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        if (CallState.isVideoActive()) {
-            try {
-                val params = PictureInPictureParams.Builder()
-                    .setAspectRatio(Rational(9, 16))
-                    .build()
-                enterPictureInPictureMode(params)
-            } catch (e: Exception) {
-            }
-        }
-    }
-
-    override fun onPictureInPictureModeChanged(
-        isInPictureInPictureMode: Boolean,
-        newConfig: Configuration
-    ) {
-        super.onPictureInPictureModeChanged(
-            isInPictureInPictureMode, newConfig
-        )
-        CallState.pipMode = isInPictureInPictureMode
-        CallState.notifyChanged()
-    }
-
     override fun onDestroy() {
         super.onDestroy()
-        CallState.pipMode = false
         CallState.service?.refreshNotification()
     }
 
@@ -601,7 +573,6 @@ fun VideoCallOverlay(
     var cameraOn by remember { mutableStateOf(true) }
     var controlsVisible by remember { mutableStateOf(true) }
     var swapped by remember { mutableStateOf(false) }
-    var pip by remember { mutableStateOf(CallState.pipMode) }
     var peerW by remember { mutableStateOf(CallState.peerWidth) }
     var peerH by remember { mutableStateOf(CallState.peerHeight) }
     var callState by remember { mutableStateOf(CallState.state()) }
@@ -614,7 +585,6 @@ fun VideoCallOverlay(
 
     DisposableEffect(Unit) {
         val listener: () -> Unit = {
-            pip = CallState.pipMode
             peerW = CallState.peerWidth
             peerH = CallState.peerHeight
             callState = CallState.state()
@@ -660,41 +630,39 @@ fun VideoCallOverlay(
             }
         }
 
-        if (!pip) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 48.dp, end = 18.dp)
-                    .width(112.dp)
-                    .height(156.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .border(
-                        1.5.dp,
-                        Color.White.copy(alpha = 0.55f),
-                        RoundedCornerShape(20.dp)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 48.dp, end = 18.dp)
+                .width(112.dp)
+                .height(156.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .border(
+                    1.5.dp,
+                    Color.White.copy(alpha = 0.55f),
+                    RoundedCornerShape(20.dp)
+                )
+                .background(Color(0xFF1C1C1E))
+                .clickable { swapped = !swapped }
+        ) {
+            key(swapped) {
+                if (swapped) {
+                    VideoSurface(
+                        preview = false,
+                        frontCamera = frontCamera,
+                        modifier = Modifier.fillMaxSize()
                     )
-                    .background(Color(0xFF1C1C1E))
-                    .clickable { swapped = !swapped }
-            ) {
-                key(swapped) {
-                    if (swapped) {
-                        VideoSurface(
-                            preview = false,
-                            frontCamera = frontCamera,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else if (cameraOn) {
-                        VideoSurface(
-                            preview = true,
-                            frontCamera = frontCamera,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
+                } else if (cameraOn) {
+                    VideoSurface(
+                        preview = true,
+                        frontCamera = frontCamera,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
             }
         }
 
-        if (controlsVisible && !pip) {
+        if (controlsVisible) {
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
