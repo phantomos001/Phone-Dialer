@@ -7,20 +7,16 @@ import android.app.PendingIntent
 import android.app.Person
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.ContactsContract
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.InCallService
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.BackgroundColorSpan
-import android.text.style.ForegroundColorSpan
+import android.widget.RemoteViews
 
 class MyInCallService : InCallService() {
 
@@ -34,9 +30,6 @@ class MyInCallService : InCallService() {
         const val ACTION_HANGUP = "com.example.phonedialer.HANGUP"
         const val ACTION_SPEAKER = "com.example.phonedialer.SPEAKER"
         const val ACTION_MUTE = "com.example.phonedialer.MUTE"
-        const val PREFS = "settings"
-        const val KEY_NOTIFICATION = "call_notification"
-        const val KEY_BUBBLE = "call_bubble"
     }
 
     private val callback = object : Call.Callback() {
@@ -126,21 +119,6 @@ class MyInCallService : InCallService() {
         }
     }
 
-    private fun styledTitle(text: String): CharSequence {
-        val span = SpannableString(" $text ")
-        span.setSpan(
-            ForegroundColorSpan(Color.WHITE),
-            0, span.length,
-            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        )
-        span.setSpan(
-            BackgroundColorSpan(Color.BLACK),
-            0, span.length,
-            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        )
-        return span
-    }
-
     fun isMutedCall(): Boolean {
         return try {
             callAudioState?.isMuted == true
@@ -190,7 +168,8 @@ class MyInCallService : InCallService() {
             }
             val openPending = PendingIntent.getActivity(
                 this, 0, openIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                    PendingIntent.FLAG_IMMUTABLE
             )
 
             val person = Person.Builder()
@@ -231,7 +210,6 @@ class MyInCallService : InCallService() {
                     ).build()
                 )
             } else {
-                builder.setUsesChronometer(true)
                 val connect = try {
                     call.details?.connectTimeMillis ?: 0L
                 } catch (e: Exception) {
@@ -240,63 +218,52 @@ class MyInCallService : InCallService() {
                 if (connect > 0L) builder.setWhen(connect)
                 promote(builder)
 
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    try {
-                        val bubbleIntent = Intent(
-                            this, InCallActivity::class.java
-                        ).apply {
-                            action = Intent.ACTION_VIEW
-                            addFlags(
-                                Intent.FLAG_ACTIVITY_NEW_TASK or
-                                    Intent.FLAG_ACTIVITY_SINGLE_TOP
-                            )
-                        }
-                        val bubblePending = PendingIntent.getActivity(
-                            this, 10, bubbleIntent,
-                            PendingIntent.FLAG_UPDATE_CURRENT or
-                                PendingIntent.FLAG_MUTABLE
-                        )
-                        val bubble = Notification.BubbleMetadata.Builder(
-                            bubblePending,
-                            Icon.createWithResource(
-                                this,
-                                android.R.drawable.sym_call_outgoing
-                            )
-                        )
-                            .setDesiredHeight(600)
-                            .setAutoExpandBubble(false)
-                            .setSuppressNotification(false)
-                            .build()
-                        builder.setBubbleMetadata(bubble)
-                    } catch (e: Exception) {
-                    }
-                }
-
                 val speakerOn =
                     audioRoute() == CallAudioState.ROUTE_SPEAKER
-                builder.addAction(
-                    Notification.Action.Builder(
-                        if (speakerOn) R.drawable.ic_speaker_on
-                        else R.drawable.ic_speaker_off,
-                        styledTitle("Speaker"),
-                        broadcastPending(ACTION_SPEAKER, 4)
-                    ).build()
+
+                val views = RemoteViews(
+                    packageName, R.layout.notification_call
                 )
-                builder.addAction(
-                    Notification.Action.Builder(
-                        if (isMutedCall()) R.drawable.ic_mic_on
-                        else R.drawable.ic_mic_off,
-                        styledTitle("Mute"),
-                        broadcastPending(ACTION_MUTE, 5)
-                    ).build()
+                views.setTextViewText(
+                    R.id.notif_name, name.ifBlank { "Unknown" }
                 )
-                builder.addAction(
-                    Notification.Action.Builder(
-                        android.R.drawable.sym_call_missed,
-                        styledTitle("Hang up"),
-                        broadcastPending(ACTION_HANGUP, 3)
-                    ).build()
+                if (connect > 0L) {
+                    val elapsed =
+                        System.currentTimeMillis() - connect
+                    views.setChronometer(
+                        R.id.notif_time,
+                        SystemClock.elapsedRealtime() - elapsed,
+                        null, true
+                    )
+                }
+                views.setImageViewResource(
+                    R.id.notif_speaker,
+                    if (speakerOn) R.drawable.ic_speaker_on
+                    else R.drawable.ic_speaker_off
                 )
+                views.setImageViewResource(
+                    R.id.notif_mute,
+                    if (isMutedCall()) R.drawable.ic_mic_on
+                    else R.drawable.ic_mic_off
+                )
+                views.setOnClickPendingIntent(
+                    R.id.notif_speaker,
+                    broadcastPending(ACTION_SPEAKER, 4)
+                )
+                views.setOnClickPendingIntent(
+                    R.id.notif_mute,
+                    broadcastPending(ACTION_MUTE, 5)
+                )
+                views.setOnClickPendingIntent(
+                    R.id.notif_hangup,
+                    broadcastPending(ACTION_HANGUP, 3)
+                )
+
+                builder.setStyle(
+                    Notification.DecoratedCustomViewStyle()
+                )
+                builder.setCustomContentView(views)
+                builder.setCustomBigContentView(views)
             }
 
             val manager = getSystemService(
@@ -312,13 +279,17 @@ class MyInCallService : InCallService() {
         }
     }
 
-    private fun broadcastPending(action: String, code: Int): PendingIntent {
+    private fun broadcastPending(
+        action: String,
+        code: Int
+    ): PendingIntent {
         val intent = Intent(this, CallActionReceiver::class.java).apply {
             this.action = action
         }
         return PendingIntent.getBroadcast(
             this, code, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                PendingIntent.FLAG_IMMUTABLE
         )
     }
 
@@ -346,11 +317,6 @@ class MyInCallService : InCallService() {
                 ).apply {
                     description = "Incoming calls"
                     setShowBadge(false)
-                    if (Build.VERSION.SDK_INT >=
-                        Build.VERSION_CODES.Q
-                    ) {
-                        setAllowBubbles(true)
-                    }
                 }
                 manager.createNotificationChannel(channel)
             }
@@ -364,11 +330,6 @@ class MyInCallService : InCallService() {
                     setShowBadge(false)
                     setSound(null, null)
                     enableVibration(false)
-                    if (Build.VERSION.SDK_INT >=
-                        Build.VERSION_CODES.Q
-                    ) {
-                        setAllowBubbles(true)
-                    }
                 }
                 manager.createNotificationChannel(ongoing)
             }
