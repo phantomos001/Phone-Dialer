@@ -193,15 +193,15 @@ class MyInCallService : InCallService() {
                 builder.setStyle(
                     Notification.CallStyle.forIncomingCall(
                         person,
-                        actionPending(ACTION_DECLINE, 1),
-                        actionPending(ACTION_ANSWER, 2)
+                        broadcastPending(ACTION_DECLINE, 1),
+                        broadcastPending(ACTION_ANSWER, 2)
                     )
                 )
             } else {
                 builder.setStyle(
                     Notification.CallStyle.forOngoingCall(
                         person,
-                        actionPending(ACTION_HANGUP, 3)
+                        broacastPending(ACTION_HANGUP, 3)
                     )
                 )
                 builder.setUsesChronometer(true)
