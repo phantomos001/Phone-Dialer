@@ -217,15 +217,17 @@ class MyInCallService : InCallService() {
                     audioRoute() == CallAudioState.ROUTE_SPEAKER
                 builder.addAction(
                     Notification.Action.Builder(
-                        android.R.drawable.ic_lock_silent_mode_off,
-                        if (speakerOn) "Earpiece" else "Speaker",
+                        if (speakerOn) R.drawable.ic_speaker_on
+                        else R.drawable.ic_speaker_off,
+                        "Speaker",
                         broadcastPending(ACTION_SPEAKER, 4)
                     ).build()
                 )
                 builder.addAction(
                     Notification.Action.Builder(
-                        android.R.drawable.ic_lock_silent_mode,
-                        if (isMutedCall()) "Unmute" else "Mute",
+                        if (isMutedCall()) R.drawable.ic_mic_on
+                        else R.drawable.ic_mic_off,
+                        "Mute",
                         broadcastPending(ACTION_MUTE, 5)
                     ).build()
                 )
@@ -256,20 +258,6 @@ class MyInCallService : InCallService() {
             }
         } catch (e: Exception) {
         }
-    }
-
-    private fun actionPending(action: String, code: Int): PendingIntent {
-        val intent = Intent(this, InCallActivity::class.java).apply {
-            this.action = action
-            addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
-            )
-        }
-        return PendingIntent.getActivity(
-            this, code, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
     }
 
     private fun broadcastPending(action: String, code: Int): PendingIntent {
