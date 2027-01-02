@@ -1,5 +1,7 @@
 package com.example.phonedialer
 
+import android.os.Handler
+import android.os.Looper
 import android.telecom.Call
 import android.telecom.InCallService
 import android.telecom.VideoProfile
@@ -26,7 +28,18 @@ object CallState {
     var peerHeight: Int = 0
         private set
 
+    var lastNumber: String = ""
+        private set
+
     private val listeners = mutableSetOf<() -> Unit>()
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val waitingTimeout = Runnable {
+        if (videoWaiting) {
+            videoWaiting = false
+            notifyChanged()
+        }
+    }
 
     private val videoCallback =
         object : InCallService.VideoCall.Callback() {
@@ -55,7 +68,7 @@ object CallState {
                 requestProfile: VideoProfile?,
                 responseProfile: VideoProfile?
             ) {
-                videoWaiting = false
+                stopWaiting()
                 if (responseProfile != null) {
                     videoState = responseProfile.videoState
                 }
@@ -100,11 +113,16 @@ object CallState {
                 videoState = state
                 if (VideoProfile.isVideo(state)) {
                     videoRequestPending = false
-                    videoWaiting = false
+                    stopWaiting()
                 }
                 notifyChanged()
             }
         }
+    }
+
+    private fun stopWaiting() {
+        videoWaiting = false
+        handler.removeCallbacks(waitingTimeout)
     }
 
     fun addListener(listener: () -> Unit) {
@@ -118,7 +136,7 @@ object CallState {
     fun setCall(newCall: Call?) {
         call = newCall
         videoRequestPending = false
-        videoWaiting = false
+        stopWaiting()
         peerWidth = 0
         peerHeight = 0
         videoState = try {
@@ -126,6 +144,14 @@ object CallState {
                 ?: VideoProfile.STATE_AUDIO_ONLY
         } catch (e: Exception) {
             VideoProfile.STATE_AUDIO_ONLY
+        }
+        if (newCall != null) {
+            try {
+                val num = newCall.details?.handle
+                    ?.schemeSpecificPart ?: ""
+                if (num.isNotBlank()) lastNumber = num
+            } catch (e: Exception) {
+            }
         }
         try {
             newCall?.videoCall?.registerCallback(videoCallback)
@@ -152,11 +178,13 @@ object CallState {
         try {
             videoWaiting = true
             notifyChanged()
+            handler.removeCallbacks(waitingTimeout)
+            handler.postDelayed(waitingTimeout, 30000)
             call?.videoCall?.sendSessionModifyRequest(
                 VideoProfile(VideoProfile.STATE_BIDIRECTIONAL)
             )
         } catch (e: Exception) {
-            videoWaiting = false
+            stopWaiting()
             notifyChanged()
         }
     }
@@ -187,6 +215,7 @@ object CallState {
     fun stopVideo() {
         try {
             videoState = VideoProfile.STATE_AUDIO_ONLY
+            stopWaiting()
             call?.videoCall?.sendSessionModifyRequest(
                 VideoProfile(VideoProfile.STATE_AUDIO_ONLY)
             )
@@ -204,11 +233,16 @@ object CallState {
     }
 
     fun number(): String {
-        return try {
+        val current = try {
             call?.details?.handle?.schemeSpecificPart ?: ""
         } catch (e: Exception) {
             ""
         }
+        if (current.isNotBlank()) {
+            lastNumber = current
+            return current
+        }
+        return lastNumber
     }
 
     fun isIncoming(): Boolean {
