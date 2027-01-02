@@ -1,8 +1,8 @@
 package com.example.phonedialer
 
 import android.telecom.Call
-import android.telecom.VideoProfile
 import android.telecom.InCallService
+import android.telecom.VideoProfile
 
 object CallState {
 
@@ -25,44 +25,55 @@ object CallState {
     private val videoCallback =
         object : InCallService.VideoCall.Callback() {
 
-        override fun onSessionModifyRequestReceived(
-            videoProfile: VideoProfile
-        ) {
-            val requested = videoProfile.videoState
-            if (VideoProfile.isVideo(requested) &&
-                !VideoProfile.isVideo(videoState)
+            override fun onSessionModifyRequestReceived(
+                videoProfile: VideoProfile
             ) {
-                videoRequestPending = true
-            } else {
-                try {
-                    call?.videoCall?.sendSessionModifyResponse(
-                        VideoProfile(requested)
-                    )
-                } catch (e: Exception) {
+                val requested = videoProfile.videoState
+                if (VideoProfile.isVideo(requested) &&
+                    !VideoProfile.isVideo(videoState)
+                ) {
+                    videoRequestPending = true
+                } else {
+                    try {
+                        call?.videoCall?.sendSessionModifyResponse(
+                            VideoProfile(requested)
+                        )
+                    } catch (e: Exception) {
+                    }
                 }
+                notifyChanged()
             }
-            notifyChanged()
-        }
 
-        override fun onSessionModifyResponseReceived(
-            status: Int,
-            requestProfile: VideoProfile?,
-            responseProfile: VideoProfile?
-        ) {
-            videoWaiting = false
-            if (responseProfile != null) {
-                videoState = responseProfile.videoState
-            }
-            notifyChanged()
-        }
-
-        override fun onVideoStateChanged(state: Int) {
-            videoState = state
-            if (VideoProfile.isVideo(state)) {
-                videoRequestPending = false
+            override fun onSessionModifyResponseReceived(
+                status: Int,
+                requestProfile: VideoProfile?,
+                responseProfile: VideoProfile?
+            ) {
                 videoWaiting = false
+                if (responseProfile != null) {
+                    videoState = responseProfile.videoState
+                }
+                notifyChanged()
             }
-            notifyChanged()
+
+            override fun onCallSessionEvent(event: String) {
+            }
+        }
+
+    private val callCallback = object : Call.Callback() {
+        override fun onDetailsChanged(
+            call: Call,
+            details: Call.Details
+        ) {
+            val state = details.videoState
+            if (state != videoState) {
+                videoState = state
+                if (VideoProfile.isVideo(state)) {
+                    videoRequestPending = false
+                    videoWaiting = false
+                }
+                notifyChanged()
+            }
         }
     }
 
@@ -86,6 +97,10 @@ object CallState {
         }
         try {
             newCall?.videoCall?.registerCallback(videoCallback)
+        } catch (e: Exception) {
+        }
+        try {
+            newCall?.registerCallback(callCallback)
         } catch (e: Exception) {
         }
         notifyChanged()
