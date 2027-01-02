@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Person
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -15,6 +16,10 @@ import android.provider.ContactsContract
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.InCallService
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
 
 class MyInCallService : InCallService() {
 
@@ -101,9 +106,8 @@ class MyInCallService : InCallService() {
         }
     }
 
-    private fun promote(builder: Notification.Builder){
+    private fun promote(builder: Notification.Builder) {
         try {
-            builder.setColor(0xFFFFFFFF.toInt())
             val method = Notification.Builder::class.java
                 .getMethod(
                     "setRequestPromotedOngoing",
@@ -112,6 +116,21 @@ class MyInCallService : InCallService() {
             method.invoke(builder, true)
         } catch (e: Exception) {
         }
+    }
+
+    private fun styledTitle(text: String): CharSequence {
+        val span = SpannableString(" $text ")
+        span.setSpan(
+            ForegroundColorSpan(Color.WHITE),
+            0, span.length,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        span.setSpan(
+            BackgroundColorSpan(Color.BLACK),
+            0, span.length,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        return span
     }
 
     fun isMutedCall(): Boolean {
@@ -220,7 +239,7 @@ class MyInCallService : InCallService() {
                     Notification.Action.Builder(
                         if (speakerOn) R.drawable.ic_speaker_on
                         else R.drawable.ic_speaker_off,
-                        "Speaker",
+                        styledTitle("Speaker"),
                         broadcastPending(ACTION_SPEAKER, 4)
                     ).build()
                 )
@@ -228,7 +247,7 @@ class MyInCallService : InCallService() {
                     Notification.Action.Builder(
                         if (isMutedCall()) R.drawable.ic_mic_on
                         else R.drawable.ic_mic_off,
-                        "Mute",
+                        styledTitle("Mute"),
                         broadcastPending(ACTION_MUTE, 5)
                     ).build()
                 )
