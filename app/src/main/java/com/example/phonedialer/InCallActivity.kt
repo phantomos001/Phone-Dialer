@@ -106,6 +106,12 @@ class InCallActivity : ComponentActivity() {
         CallState.notifyChanged()
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        CallState.pipMode = false
+        CallState.service?.refreshNotification()
+    }
+
     private fun handleAction(intent: Intent?) {
         when (intent?.action) {
             MyInCallService.ACTION_ANSWER -> answerCall()
