@@ -58,6 +58,27 @@ object CallState {
 
             override fun onCallSessionEvent(event: Int) {
             }
+
+            override fun onPeerDimensionsChanged(
+                width: Int,
+                height: Int
+            ) {
+            }
+
+            override fun onVideoQualityChanged(
+                videoQuality: Int
+            ) {
+            }
+
+            override fun onCallDataUsageChanged(
+                dataUsage: Long
+            ) {
+            }
+
+            override fun onCameraCapabilitiesChanged(
+                cameraCapabilities: VideoProfile.CameraCapabilities
+            ) {
+            }
         }
 
     private val callCallback = object : Call.Callback() {
