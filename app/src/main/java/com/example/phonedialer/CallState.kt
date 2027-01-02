@@ -1,6 +1,7 @@
 package com.example.phonedialer
 
 import android.telecom.Call
+import android.telecom.VideoProfile
 
 object CallState {
 
@@ -9,7 +10,59 @@ object CallState {
 
     var service: MyInCallService? = null
 
+    var videoRequestPending: Boolean = false
+        private set
+
+    var videoState: Int = VideoProfile.STATE_AUDIO_ONLY
+        private set
+
+    var videoWaiting: Boolean = false
+        private set
+
     private val listeners = mutableSetOf<() -> Unit>()
+
+    private val videoCallback = object : Call.VideoCall.Callback() {
+
+        override fun onSessionModifyRequestReceived(
+            videoProfile: VideoProfile
+        ) {
+            val requested = videoProfile.videoState
+            if (VideoProfile.isVideo(requested) &&
+                !VideoProfile.isVideo(videoState)
+            ) {
+                videoRequestPending = true
+            } else {
+                try {
+                    call?.videoCall?.sendSessionModifyResponse(
+                        VideoProfile(requested)
+                    )
+                } catch (e: Exception) {
+                }
+            }
+            notifyChanged()
+        }
+
+        override fun onSessionModifyResponseReceived(
+            status: Int,
+            requestProfile: VideoProfile?,
+            responseProfile: VideoProfile?
+        ) {
+            videoWaiting = false
+            if (responseProfile != null) {
+                videoState = responseProfile.videoState
+            }
+            notifyChanged()
+        }
+
+        override fun onVideoStateChanged(state: Int) {
+            videoState = state
+            if (VideoProfile.isVideo(state)) {
+                videoRequestPending = false
+                videoWaiting = false
+            }
+            notifyChanged()
+        }
+    }
 
     fun addListener(listener: () -> Unit) {
         listeners.add(listener)
@@ -21,6 +74,18 @@ object CallState {
 
     fun setCall(newCall: Call?) {
         call = newCall
+        videoRequestPending = false
+        videoWaiting = false
+        videoState = try {
+            newCall?.details?.videoState
+                ?: VideoProfile.STATE_AUDIO_ONLY
+        } catch (e: Exception) {
+            VideoProfile.STATE_AUDIO_ONLY
+        }
+        try {
+            newCall?.videoCall?.registerCallback(videoCallback)
+        } catch (e: Exception) {
+        }
         notifyChanged()
     }
 
@@ -32,6 +97,57 @@ object CallState {
             } catch (e: Exception) {
             }
         }
+    }
+
+    fun requestVideo() {
+        try {
+            videoWaiting = true
+            notifyChanged()
+            call?.videoCall?.sendSessionModifyRequest(
+                VideoProfile(VideoProfile.STATE_BIDIRECTIONAL)
+            )
+        } catch (e: Exception) {
+            videoWaiting = false
+            notifyChanged()
+        }
+    }
+
+    fun acceptVideo() {
+        try {
+            videoRequestPending = false
+            videoState = VideoProfile.STATE_BIDIRECTIONAL
+            call?.videoCall?.sendSessionModifyResponse(
+                VideoProfile(VideoProfile.STATE_BIDIRECTIONAL)
+            )
+        } catch (e: Exception) {
+        }
+        notifyChanged()
+    }
+
+    fun rejectVideo() {
+        try {
+            videoRequestPending = false
+            call?.videoCall?.sendSessionModifyResponse(
+                VideoProfile(VideoProfile.STATE_AUDIO_ONLY)
+            )
+        } catch (e: Exception) {
+        }
+        notifyChanged()
+    }
+
+    fun stopVideo() {
+        try {
+            videoState = VideoProfile.STATE_AUDIO_ONLY
+            call?.videoCall?.sendSessionModifyRequest(
+                VideoProfile(VideoProfile.STATE_AUDIO_ONLY)
+            )
+        } catch (e: Exception) {
+        }
+        notifyChanged()
+    }
+
+    fun isVideoActive(): Boolean {
+        return VideoProfile.isVideo(videoState)
     }
 
     fun state(): Int {
