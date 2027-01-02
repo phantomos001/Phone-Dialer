@@ -20,6 +20,14 @@ object CallState {
     var videoWaiting: Boolean = false
         private set
 
+    var peerWidth: Int = 0
+        private set
+
+    var peerHeight: Int = 0
+        private set
+
+    var pipMode: Boolean = false
+
     private val listeners = mutableSetOf<() -> Unit>()
 
     private val videoCallback =
@@ -63,6 +71,9 @@ object CallState {
                 width: Int,
                 height: Int
             ) {
+                peerWidth = width
+                peerHeight = height
+                notifyChanged()
             }
 
             override fun onVideoQualityChanged(
@@ -110,6 +121,9 @@ object CallState {
         call = newCall
         videoRequestPending = false
         videoWaiting = false
+        peerWidth = 0
+        peerHeight = 0
+        pipMode = false
         videoState = try {
             newCall?.details?.videoState
                 ?: VideoProfile.STATE_AUDIO_ONLY
