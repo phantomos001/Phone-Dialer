@@ -101,8 +101,9 @@ class MyInCallService : InCallService() {
         }
     }
 
-    private fun promote(builder: Notification.Builder) {
+    private fun promote(builder: Notification.Builder){
         try {
+            builder.setColor(0xFFFFFFFF.toInt())
             val method = Notification.Builder::class.java
                 .getMethod(
                     "setRequestPromotedOngoing",
