@@ -216,20 +216,21 @@ class MyInCallService : InCallService() {
 
             if (ringing) {
                 builder.setFullScreenIntent(openPending, true)
-                builder.setStyle(
-                    Notification.CallStyle.forIncomingCall(
-                        person,
-                        broadcastPending(ACTION_DECLINE, 1),
+                builder.addAction(
+                    Notification.Action.Builder(
+                        android.R.drawable.sym_call_missed,
+                        "Decline",
+                        broadcastPending(ACTION_DECLINE, 1)
+                    ).build()
+                )
+                builder.addAction(
+                    Notification.Action.Builder(
+                        android.R.drawable.sym_call_incoming,
+                        "Answer",
                         broadcastPending(ACTION_ANSWER, 2)
-                    )
+                    ).build()
                 )
             } else {
-                builder.setStyle(
-                    Notification.CallStyle.forOngoingCall(
-                        person,
-                        broadcastPending(ACTION_HANGUP, 3)
-                    )
-                )
                 builder.setUsesChronometer(true)
                 val connect = try {
                     call.details?.connectTimeMillis ?: 0L
@@ -287,6 +288,13 @@ class MyInCallService : InCallService() {
                         else R.drawable.ic_mic_off,
                         styledTitle("Mute"),
                         broadcastPending(ACTION_MUTE, 5)
+                    ).build()
+                )
+                builder.addAction(
+                    Notification.Action.Builder(
+                        android.R.drawable.sym_call_missed,
+                        styledTitle("Hang up"),
+                        broadcastPending(ACTION_HANGUP, 3)
                     ).build()
                 )
             }
