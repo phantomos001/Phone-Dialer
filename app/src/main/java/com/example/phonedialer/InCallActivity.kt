@@ -1,9 +1,11 @@
 package com.example.phonedialer
 
 import android.Manifest
+import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.hardware.camera2.CameraCharacteristics
@@ -14,6 +16,7 @@ import android.provider.ContactsContract
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.VideoProfile
+import android.util.Rational
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowManager
@@ -77,6 +80,30 @@ class InCallActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleAction(intent)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (CallState.isVideoActive()) {
+            try {
+                val params = PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(9, 16))
+                    .build()
+                enterPictureInPictureMode(params)
+            } catch (e: Exception) {
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(
+            isInPictureInPictureMode, newConfig
+        )
+        CallState.pipMode = isInPictureInPictureMode
+        CallState.notifyChanged()
     }
 
     private fun handleAction(intent: Intent?) {
@@ -563,6 +590,11 @@ fun VideoCallOverlay(
     var frontCamera by remember { mutableStateOf(true) }
     var cameraOn by remember { mutableStateOf(true) }
     var controlsVisible by remember { mutableStateOf(true) }
+    var swapped by remember { mutableStateOf(false) }
+    var pip by remember { mutableStateOf(CallState.pipMode) }
+    var peerW by remember { mutableStateOf(CallState.peerWidth) }
+    var peerH by remember { mutableStateOf(CallState.peerHeight) }
+    var callState by remember { mutableStateOf(CallState.state()) }
     var route by remember {
         mutableStateOf(
             CallState.service?.audioRoute()
@@ -570,19 +602,55 @@ fun VideoCallOverlay(
         )
     }
 
+    DisposableEffect(Unit) {
+        val listener: () -> Unit = {
+            pip = CallState.pipMode
+            peerW = CallState.peerWidth
+            peerH = CallState.peerHeight
+            callState = CallState.state()
+        }
+        CallState.addListener(listener)
+        onDispose { CallState.removeListener(listener) }
+    }
+
+    val onHold = callState == Call.STATE_HOLDING
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .clickable { controlsVisible = !controlsVisible }
+            .clickable { controlsVisible = !controlsVisible },
+        contentAlignment = Alignment.Center
     ) {
-        VideoSurface(
-            preview = false,
-            frontCamera = frontCamera,
-            modifier = Modifier.fillMaxSize()
-        )
+        key(swapped) {
+            if (swapped) {
+                if (cameraOn) {
+                    VideoSurface(
+                        preview = true,
+                        frontCamera = frontCamera,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            } else if (peerW > 0 && peerH > 0) {
+                VideoSurface(
+                    preview = false,
+                    frontCamera = frontCamera,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(peerW.toFloat() / peerH.toFloat())
+                )
+            } else {
+                VideoSurface(
+                    preview = false,
+                    frontCamera = frontCamera,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(3f / 4f)
+                )
+            }
+        }
 
-        if (cameraOn) {
+        if (!pip) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -596,16 +664,27 @@ fun VideoCallOverlay(
                         RoundedCornerShape(20.dp)
                     )
                     .background(Color(0xFF1C1C1E))
+                    .clickable { swapped = !swapped }
             ) {
-                VideoSurface(
-                    preview = true,
-                    frontCamera = frontCamera,
-                    modifier = Modifier.fillMaxSize()
-                )
+                key(swapped) {
+                    if (swapped) {
+                        VideoSurface(
+                            preview = false,
+                            frontCamera = frontCamera,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else if (cameraOn) {
+                        VideoSurface(
+                            preview = true,
+                            frontCamera = frontCamera,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
             }
         }
 
-        if (controlsVisible) {
+        if (controlsVisible && !pip) {
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -618,66 +697,115 @@ fun VideoCallOverlay(
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold
                 )
-                if (connectTime > 0L) {
+                if (onHold) {
+                    Text(
+                        "On hold",
+                        color = Color.White.copy(alpha = 0.75f),
+                        fontSize = 16.sp
+                    )
+                } else if (connectTime > 0L) {
                     TimerText(connectTime)
                 }
             }
 
-            Row(
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 36.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 10.dp, vertical = 30.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                GlassButton(
-                    if (muted) CallIcon.MIC_OFF else CallIcon.MIC,
-                    "mute", muted
-                ) { onMute() }
-
-                GlassButton(
-                    if (cameraOn) CallIcon.VIDEO else CallIcon.VIDEO_OFF,
-                    "camera", !cameraOn
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    cameraOn = !cameraOn
-                    try {
-                        CallState.call?.videoCall
-                            ?.sendSessionModifyRequest(
-                                VideoProfile(
-                                    if (cameraOn) {
-                                        VideoProfile.STATE_BIDIRECTIONAL
-                                    } else {
-                                        VideoProfile.STATE_RX_ENABLED
-                                    }
+                    GlassButton(
+                        if (muted) CallIcon.MIC_OFF else CallIcon.MIC,
+                        "mute", muted
+                    ) { onMute() }
+
+                    GlassButton(
+                        if (cameraOn) CallIcon.VIDEO
+                        else CallIcon.VIDEO_OFF,
+                        "camera", !cameraOn
+                    ) {
+                        cameraOn = !cameraOn
+                        try {
+                            CallState.call?.videoCall
+                                ?.sendSessionModifyRequest(
+                                    VideoProfile(
+                                        if (cameraOn) {
+                                            VideoProfile
+                                                .STATE_BIDIRECTIONAL
+                                        } else {
+                                            VideoProfile
+                                                .STATE_RX_ENABLED
+                                        }
+                                    )
                                 )
-                            )
-                    } catch (e: Exception) {
+                        } catch (e: Exception) {
+                        }
                     }
-                }
 
-                GlassButton(CallIcon.FLIP, "flip", false) {
-                    frontCamera = !frontCamera
-                }
+                    GlassButton(CallIcon.FLIP, "flip", false) {
+                        frontCamera = !frontCamera
+                    }
 
-                GlassButton(
-                    CallIcon.SPEAKER, "speaker",
-                    route == CallAudioState.ROUTE_SPEAKER
-                ) {
-                    val speakerOn =
+                    GlassButton(
+                        CallIcon.SPEAKER, "speaker",
                         route == CallAudioState.ROUTE_SPEAKER
-                    CallState.service?.setSpeakerCall(!speakerOn)
-                    route = if (speakerOn) {
-                        CallAudioState.ROUTE_EARPIECE
-                    } else {
-                        CallAudioState.ROUTE_SPEAKER
+                    ) {
+                        val speakerOn =
+                            route == CallAudioState.ROUTE_SPEAKER
+                        CallState.service?.setSpeakerCall(!speakerOn)
+                        route = if (speakerOn) {
+                            CallAudioState.ROUTE_EARPIECE
+                        } else {
+                            CallAudioState.ROUTE_SPEAKER
+                        }
+                    }
+
+                    GlassButton(
+                        CallIcon.HOLD,
+                        if (onHold) "resume" else "hold",
+                        onHold
+                    ) {
+                        try {
+                            if (onHold) {
+                                CallState.call?.unhold()
+                            } else {
+                                CallState.call?.hold()
+                            }
+                        } catch (e: Exception) {
+                        }
                     }
                 }
 
-                BigRoundButton(
-                    CallIcon.PHONE_DOWN, "",
-                    Color(0xFFFF3B30)
-                ) { InCallActivity.hangUpCall() }
+                Spacer(Modifier.height(20.dp))
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.16f))
+                            .clickable { CallState.stopVideo() }
+                            .padding(horizontal = 24.dp, vertical = 14.dp)
+                    ) {
+                        Text(
+                            "Switch to audio",
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    Spacer(Modifier.width(28.dp))
+
+                    BigRoundButton(
+                        CallIcon.PHONE_DOWN, "",
+                        Color(0xFFFF3B30)
+                    ) { InCallActivity.hangUpCall() }
+                }
             }
         }
     }
