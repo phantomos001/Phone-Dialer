@@ -1,86 +1,232 @@
-<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+package com.example.phonedialer
 
-    <uses-permission android:name="android.permission.CALL_PHONE" />
-    <uses-permission android:name="android.permission.READ_CALL_LOG" />
-    <uses-permission android:name="android.permission.WRITE_CALL_LOG" />
-    <uses-permission android:name="android.permission.READ_CONTACTS" />
-    <uses-permission android:name="android.permission.WRITE_CONTACTS" />
-    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
-    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
-    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
-    <uses-permission android:name="android.permission.VIBRATE" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.CAMERA" />
-    
-    <application
-        android:allowBackup="true"
-        android:icon="@mipmap/ic_launcher"
-        android:label="Phone"
-        android:supportsRtl="true"
-        android:theme="@style/Theme.AppCompat.NoActionBar"
-        tools:targetApi="31">
+import android.telecom.Call
+import android.telecom.InCallService
+import android.telecom.VideoProfile
 
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:launchMode="singleTop"
-            android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.DIAL" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="tel" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.DIAL" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="tel" />
-            </intent-filter>
-        </activity>
+object CallState {
 
-        <activity
-            android:name=".InCallActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:launchMode="singleTop"
-            android:showWhenLocked="true"
-            android:turnScreenOn="true" />
+    var call: Call? = null
+        private set
 
-        <service
-            android:name=".MyInCallService"
-            android:exported="true"
-            android:foregroundServiceType="phoneCall"
-            android:permission="android.permission.BIND_INCALL_SERVICE">
-            <meta-data
-                android:name="android.telecom.IN_CALL_SERVICE_UI"
-                android:value="true" />
-            <meta-data
-                android:name="android.telecom.IN_CALL_SERVICE_RINGING"
-                android:value="true" />
-            <intent-filter>
-                <action android:name="android.telecom.InCallService" />
-            </intent-filter>
-        </service>
-                <receiver
-            android:name=".CallActionReceiver"
-            android:exported="false" />
+    var service: MyInCallService? = null
 
-    </application>
+    var videoRequestPending: Boolean = false
+        private set
 
-</manifest>
+    var videoState: Int = VideoProfile.STATE_AUDIO_ONLY
+        private set
+
+    var videoWaiting: Boolean = false
+        private set
+
+    var peerWidth: Int = 0
+        private set
+
+    var peerHeight: Int = 0
+        private set
+
+    var pipMode: Boolean = false
+
+    private val listeners = mutableSetOf<() -> Unit>()
+
+    private val videoCallback =
+        object : InCallService.VideoCall.Callback() {
+
+            override fun onSessionModifyRequestReceived(
+                videoProfile: VideoProfile
+            ) {
+                val requested = videoProfile.videoState
+                if (VideoProfile.isVideo(requested) &&
+                    !VideoProfile.isVideo(videoState)
+                ) {
+                    videoRequestPending = true
+                } else {
+                    try {
+                        call?.videoCall?.sendSessionModifyResponse(
+                            VideoProfile(requested)
+                        )
+                    } catch (e: Exception) {
+                    }
+                }
+                notifyChanged()
+            }
+
+            override fun onSessionModifyResponseReceived(
+                status: Int,
+                requestProfile: VideoProfile?,
+                responseProfile: VideoProfile?
+            ) {
+                videoWaiting = false
+                if (responseProfile != null) {
+                    videoState = responseProfile.videoState
+                }
+                notifyChanged()
+            }
+
+            override fun onCallSessionEvent(event: Int) {
+            }
+
+            override fun onPeerDimensionsChanged(
+                width: Int,
+                height: Int
+            ) {
+                peerWidth = width
+                peerHeight = height
+                notifyChanged()
+            }
+
+            override fun onVideoQualityChanged(
+                videoQuality: Int
+            ) {
+            }
+
+            override fun onCallDataUsageChanged(
+                dataUsage: Long
+            ) {
+            }
+
+            override fun onCameraCapabilitiesChanged(
+                cameraCapabilities: VideoProfile.CameraCapabilities
+            ) {
+            }
+        }
+
+    private val callCallback = object : Call.Callback() {
+        override fun onDetailsChanged(
+            call: Call,
+            details: Call.Details
+        ) {
+            val state = details.videoState
+            if (state != videoState) {
+                videoState = state
+                if (VideoProfile.isVideo(state)) {
+                    videoRequestPending = false
+                    videoWaiting = false
+                }
+                notifyChanged()
+            }
+        }
+    }
+
+    fun addListener(listener: () -> Unit) {
+        listeners.add(listener)
+    }
+
+    fun removeListener(listener: () -> Unit) {
+        listeners.remove(listener)
+    }
+
+    fun setCall(newCall: Call?) {
+        call = newCall
+        videoRequestPending = false
+        videoWaiting = false
+        peerWidth = 0
+        peerHeight = 0
+        pipMode = false
+        videoState = try {
+            newCall?.details?.videoState
+                ?: VideoProfile.STATE_AUDIO_ONLY
+        } catch (e: Exception) {
+            VideoProfile.STATE_AUDIO_ONLY
+        }
+        try {
+            newCall?.videoCall?.registerCallback(videoCallback)
+        } catch (e: Exception) {
+        }
+        try {
+            newCall?.registerCallback(callCallback)
+        } catch (e: Exception) {
+        }
+        notifyChanged()
+    }
+
+    fun notifyChanged() {
+        val snapshot = listeners.toList()
+        for (listener in snapshot) {
+            try {
+                listener()
+            } catch (e: Exception) {
+            }
+        }
+    }
+
+    fun requestVideo() {
+        try {
+            videoWaiting = true
+            notifyChanged()
+            call?.videoCall?.sendSessionModifyRequest(
+                VideoProfile(VideoProfile.STATE_BIDIRECTIONAL)
+            )
+        } catch (e: Exception) {
+            videoWaiting = false
+            notifyChanged()
+        }
+    }
+
+    fun acceptVideo() {
+        try {
+            videoRequestPending = false
+            videoState = VideoProfile.STATE_BIDIRECTIONAL
+            call?.videoCall?.sendSessionModifyResponse(
+                VideoProfile(VideoProfile.STATE_BIDIRECTIONAL)
+            )
+        } catch (e: Exception) {
+        }
+        notifyChanged()
+    }
+
+    fun rejectVideo() {
+        try {
+            videoRequestPending = false
+            call?.videoCall?.sendSessionModifyResponse(
+                VideoProfile(VideoProfile.STATE_AUDIO_ONLY)
+            )
+        } catch (e: Exception) {
+        }
+        notifyChanged()
+    }
+
+    fun stopVideo() {
+        try {
+            videoState = VideoProfile.STATE_AUDIO_ONLY
+            call?.videoCall?.sendSessionModifyRequest(
+                VideoProfile(VideoProfile.STATE_AUDIO_ONLY)
+            )
+        } catch (e: Exception) {
+        }
+        notifyChanged()
+    }
+
+    fun isVideoActive(): Boolean {
+        return VideoProfile.isVideo(videoState)
+    }
+
+    fun state(): Int {
+        return call?.state ?: Call.STATE_DISCONNECTED
+    }
+
+    fun number(): String {
+        return try {
+            call?.details?.handle?.schemeSpecificPart ?: ""
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    fun isIncoming(): Boolean {
+        return try {
+            call?.details?.callDirection == Call.Details.DIRECTION_INCOMING
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    fun connectTime(): Long {
+        return try {
+            call?.details?.connectTimeMillis ?: 0L
+        } catch (e: Exception) {
+            0L
+        }
+    }
+}
